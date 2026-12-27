@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#03090f">
+<title>Jarvis</title>
+<link rel="icon" href="/icone.svg">
+<link rel="stylesheet" href="/jarvis.css">
+</head>
+<body data-etat="muet">
+<div id="halo" aria-hidden="true"></div>
+<canvas id="coeur" aria-hidden="true"></canvas>
+<canvas id="viseur" aria-hidden="true"></canvas>
+
+<header>
+  <h1>J.A.R.V.I.S.</h1>
+  <span id="cerveau">Aucun cerveau relié</span>
+  <nav>
+    <button id="b-plein">Plein écran</button>
+    <button id="b-atelier" aria-expanded="false" aria-controls="atelier">Atelier</button>
+    <button id="b-memoire" aria-expanded="false" aria-controls="memoire">Mémoire</button>
+    <button id="b-permissions" aria-expanded="false" aria-controls="permissions">Permissions</button>
+    <button id="b-reglages" aria-expanded="false" aria-controls="reglages">Réglages</button>
+  </nav>
+</header>
+
+<main>
+  <section id="bord" aria-label="Tableau de bord">
+    <div data-fil><time id="heure">--:--</time><p id="date"></p></div>
+    <div data-fil id="bloc-projet" hidden><h2 id="projet-nom"></h2><dl><div><dt>Tâches faites</dt><dd id="projet-compte"></dd><i id="projet-barre"></i></div></dl><ul id="projet-suite"></ul></div>
+    <div data-fil id="bloc-atelier" hidden><h2 id="atelier-nom"></h2><dl><div><dt id="atelier-phase"></dt><i id="atelier-barre"></i></div></dl><p id="atelier-fait"></p><div id="atelier-gestes" class="rang"></div></div>
+    <div data-fil><h2>Rappels</h2><ul id="prochains"></ul></div>
+    <div data-fil id="bloc-machine" hidden><h2>Ce PC</h2><dl id="machine"></dl></div>
+  </section>
+  <div id="centre"><div id="scene"></div><p id="regard" role="status" hidden></p><p id="statut" role="status">Micro coupé</p></div>
+  <section id="echange" aria-label="Conversation" aria-live="polite" tabindex="0"></section>
+</main>
+
+<footer>
+  <div id="plateau" hidden aria-label="Photos à envoyer"></div>
+  <button id="micro" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-5a3.500 3.500 0 0 0-7 0v5A3.500 3.500 0 0 0 12 15Zm-6.500-4a6.500 6.500 0 0 0 13 0M12 17.500V21"/></svg>
+    <span id="micro-texte">Activer le micro</span>
+  </button>
+  <form id="saisie"><button id="b-photo" type="button" title="Montrer des photos" aria-label="Montrer des photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 6.500h17v12h-17zM4 17l5-5 4 4 2.500-2.500L20 18M15.500 10.200v.1"/></svg></button><input id="choix-photo" type="file" accept="image/*" multiple hidden><input id="texte" autocomplete="off" aria-label="Écrire à Jarvis" placeholder="Écrivez, ou dites « Jarvis »"><button id="envoyer">Envoyer</button><button id="stop" type="button">Arrêter</button></form>
+</footer>
+
+<aside id="atelier" hidden aria-label="Atelier">
+  <p id="info-atelier" role="status"></p>
+  <form id="f-mission">
+    <h2>Atelier</h2>
+    <p>Décrivez un programme, un jeu ou un site. Jarvis propose un plan, travaille sur une copie, teste, puis vous montre tout. Rien ne change dans vos dossiers sans votre accord.</p>
+    <label>Votre demande <textarea id="a-demande" rows="4" maxlength="2000"></textarea></label>
+    <label>Projet <select id="a-dossier"><option value="">Nouveau projet</option></select></label>
+    <button>Préparer un plan</button>
+  </form>
+  <div id="mission" hidden></div>
+</aside>
+
+<aside id="memoire" hidden aria-label="Mémoire">
+  <h2>Projet ouvert</h2>
+  <p id="info-memoire" role="status"></p>
+  <select id="m-projet" aria-label="Projet ouvert"></select>
+  <form id="f-projet" class="rang"><input id="m-nouveau" maxlength="60" autocomplete="off" aria-label="Nom d’un nouveau projet" placeholder="Nom d’un nouveau projet"><button>Créer</button></form>
+  <input id="m-filtre" type="search" aria-label="Chercher dans la mémoire" placeholder="Chercher dans la mémoire" hidden>
+  <div id="m-ouvert" hidden>
+    <h3>Tâches</h3><ul id="m-taches"></ul>
+    <div id="m-notes"></div>
+    <form id="f-note" class="rang"><select id="m-genre" aria-label="Genre"></select><input id="m-texte" maxlength="500" autocomplete="off" aria-label="À ajouter au projet" placeholder="À ajouter au projet"><button>Ajouter</button></form>
+    <div class="rang"><button id="m-renommer" type="button">Renommer</button><button id="m-supprimer" type="button">Supprimer le projet</button></div>
+  </div>
+  <h2>Ce que je sais de vous</h2><ul id="souvenirs"></ul>
+  <form id="f-souvenir" class="rang"><input id="m-souvenir" maxlength="500" autocomplete="off" aria-label="Quelque chose à retenir sur vous" placeholder="Quelque chose à retenir sur vous"><button>Ajouter</button></form>
+  <h2>Rappels</h2><ul id="rappels"></ul>
+  <button id="effacer">Effacer la conversation</button>
+</aside>
+
+<aside id="permissions" hidden aria-label="Permissions">
+  <p>Jarvis demande toujours votre accord avant de supprimer, publier, acheter ou envoyer.</p>
+  <p id="info-permissions" role="status"></p>
+  <h2>Internet</h2>
+  <p>Chaque recherche part vers You.com, ou vers Firecrawl et Wikipédia en secours, sans votre nom. Jarvis lit ensuite quelques pages. Après cette lecture, il demande votre accord avant toute action.</p>
+  <label>Recherches et lecture de pages <select id="p-internet" data-cle="internet"></select></label>
+  <h2>Écran</h2>
+  <p>Jarvis regarde l’écran une seule fois, quand votre phrase le demande. L’image est analysée sur ce PC, n’est jamais enregistrée ni envoyée en ligne. Il refuse si un gestionnaire de mots de passe est visible.</p>
+  <label>Regarder l’écran <select id="p-ecran" data-cle="ecran"></select></label>
+  <h2>Souris et clavier</h2>
+  <p>Jarvis clique, écrit et déplace les fenêtres quand vous le demandez. Pour l’arrêter net : bougez la souris, appuyez sur Échap, ou dites « Jarvis, arrête ». Il demande votre accord avant d’envoyer, de supprimer, d’installer ou d’accepter quoi que ce soit. Il ne touche jamais aux mots de passe, aux paiements, ni à ses propres boutons.</p>
+  <label>Se servir de mon PC <select id="p-mains" data-cle="mains"></select></label>
+  <h2>Code</h2>
+  <p>Dans l’Atelier, le code s’exécute dans un enclos : sans Internet et sans accès à vos fichiers.</p>
+  <label>Lancer du code <select id="p-code" data-cle="code"></select></label>
+  <h2>Applications</h2>
+  <p>Jarvis demande avant d’en ouvrir une, sauf si vous choisissez autrement ici.</p>
+  <ul id="p-applications"></ul>
+  <form id="f-application" class="rang"><input id="p-nom" list="p-connues" autocomplete="off" aria-label="Nom de l’application" placeholder="Nom de l’application"><datalist id="p-connues"></datalist><button>Ajouter</button></form>
+  <h2>Dossiers</h2>
+  <p>Tout est interdit, sauf ce que vous ajoutez. « Lecture » : Jarvis peut ouvrir vos photos et vos projets. « Modification » : il peut aussi y écrire. Chaque fichier remplacé est d’abord sauvegardé.</p>
+  <ul id="p-dossiers"></ul>
+  <button id="p-choisir" type="button">Ajouter un dossier</button>
+  <h2>Journal</h2>
+  <ul id="journal"></ul>
+  <details><summary>Commandes toujours refusées</summary><p>Même si vous dites oui, Jarvis ne lance jamais une commande qui :</p><ul id="refusees"></ul></details>
+</aside>
+
+<aside id="reglages" hidden aria-label="Réglages">
+  <h2>Voix</h2>
+  <div id="naturelles" hidden>
+    <p>Cliquez sur une voix pour l’entendre. La dernière choisie est gardée.</p>
+    <fieldset id="film"><legend>Style Jarvis</legend></fieldset>
+    <fieldset id="francaises"><legend>Lecteurs français</legend></fieldset>
+    <fieldset id="hommes"><legend>Hommes, accent étranger</legend></fieldset>
+    <fieldset id="femmes"><legend>Femmes</legend></fieldset>
+    <label class="coche"><input id="effet" type="checkbox"> Effet casque d’Iron Man</label>
+  </div>
+  <div id="windows" hidden>
+    <p>Les voix naturelles ne sont pas installées. Fermez Jarvis, puis ouvrez « installer_les_voix.bat ».</p>
+    <label>Voix de Windows <select id="voix"></select></label>
+  </div>
+  <button id="essai" type="button">Écouter</button>
+
+  <h2>Micro</h2>
+  <label>Micro utilisé <select id="entree"></select></label>
+  <div id="niveau" role="meter" aria-label="Volume du micro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <p id="info-micro" role="status"></p>
+  <button id="tester" type="button">Tester le micro</button>
+  <label class="coche"><input id="libre" type="checkbox"> Discuter sans redire « Jarvis »</label>
+  <p>Décochez si vous parlez avec d’autres personnes à côté du micro ou sur Discord : il ne répondra plus qu’à son nom.</p>
+
+  <h2>Cerveau</h2>
+  <form id="f-cerveau">
+    <label>IA <select id="fournisseur"></select></label>
+    <label id="l-cle">Clé API <input id="cle" type="password" autocomplete="off" spellcheck="false"></label>
+    <label id="l-modele" hidden>Modèle <select id="modele"></select></label>
+    <div class="rang"><button>Relier</button><button type="button" id="retirer" hidden>Retirer la clé</button></div>
+    <p id="info-cerveau" role="status"></p>
+  </form>
+
+  <h2>Vous</h2>
+  <form id="f-vous">
+    <label>Prénom <input id="prenom" maxlength="40"></label>
+    <label>Limite de tokens par jour <input id="limite" type="number" min="1000" step="1000"></label>
+    <p id="conso"></p>
+    <button>Enregistrer</button>
+  </form>
+
+  <div id="publiee" hidden>
+    <h2>Version</h2>
+    <p id="numero"></p>
+    <label class="coche"><input id="maj-auto" type="checkbox"> Mettre Jarvis à jour à l’ouverture</label>
+  </div>
+</aside>
+
+<dialog id="grande" aria-label="Image agrandie"></dialog>
+<dialog id="confirmation"><p id="question"></p><div class="rang"><button id="oui">Oui</button><button id="non">Non</button><button id="toujours">Toujours</button></div></dialog>
+<script src="/coeur.js"></script>
+<script src="/jarvis.js"></script>
+<script src="/oreille.js"></script>
+<script src="/images.js"></script>
+<script src="/atelier.js"></script>
+</body>
+</html>
