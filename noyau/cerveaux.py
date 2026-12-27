@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from typing import Callable, Iterator
 
+from .maj import certificats
+
 MAX_ETAPES = 6
 
 # modeles : préférences, dans l'ordre ; on garde le premier que la clé permet.
@@ -95,7 +97,7 @@ class _OuvreHttp(urllib.request.HTTPHandler):
 
 class _OuvreHttps(urllib.request.HTTPSHandler):
     def https_open(self, req):
-        return self.do_open(_LigneHttps, req, context=self._context)
+        return self.do_open(_LigneHttps, req, context=certificats())
 
 
 _ouvreur = urllib.request.build_opener(_OuvreHttp, _OuvreHttps)

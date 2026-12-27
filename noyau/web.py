@@ -14,7 +14,6 @@ import math
 import queue
 import re
 import socket
-import ssl
 import threading
 import time
 import unicodedata
@@ -22,10 +21,10 @@ import urllib.parse
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass
-from functools import cache
 from html.parser import HTMLParser
 
 from .gardien import Demande, Refus, masquer
+from .maj import certificats
 
 AGENT = "Mozilla/5.0 (compatible; JarvisPerso/1.0; assistant personnel)"  # se présente tel qu'il est
 MAX_RECHERCHES = 3       # par demande
@@ -57,25 +56,6 @@ class Resultat:
     @property
     def site(self) -> str:
         return (urllib.parse.urlsplit(self.url).hostname or "").removeprefix("www.")
-
-
-@cache
-def certificats() -> ssl.SSLContext:
-    """Les autorités de confiance de Windows, sans les périmées : Python s'y perd et refuse alors des sites sains."""
-    if not hasattr(ssl, "enum_certificates"):
-        return ssl.create_default_context()
-    bons = b""
-    for magasin in ("CA", "ROOT"):
-        for der, genre, usage in ssl.enum_certificates(magasin):
-            if genre == "x509_asn" and (usage is True or ssl.Purpose.SERVER_AUTH.oid in usage):
-                seul = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-                try:
-                    seul.load_verify_locations(cadata=der)
-                except ssl.SSLError:
-                    continue
-                if any(ssl.cert_time_to_seconds(x["notAfter"]) > time.time() for x in seul.get_ca_certs()):
-                    bons += der
-    return ssl.create_default_context(cadata=bons) if bons else ssl.create_default_context()
 
 
 # --- les moteurs : des services ouverts aux assistants, sans compte ni clé. Le suivant prend le relais si l'un refuse.

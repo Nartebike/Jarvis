@@ -2,9 +2,12 @@
 import hashlib
 import io
 import json
+import re
 import socket
+import ssl
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -216,6 +219,20 @@ class TestMisesAJour(unittest.TestCase):
         for x in ("http://pirate.example/x", "https://127.0.0.1:1", "a/b/c", "a", "http://127.0.0.1:80/x"):
             with self.assertRaises(maj.MajImpossible):
                 maj.Source(x, PUBLIQUE)
+
+
+class TestCertificats(unittest.TestCase):
+    """Windows garde de vieux certificats périmés ; Python en choisissait un, et refusait le vrai GitHub."""
+    def test_sans_les_perimes_et_toujours_severe(self):
+        c, d = maj.certificats(), ssl.create_default_context()
+        self.assertEqual((c.verify_mode, c.check_hostname, c.verify_flags), (ssl.CERT_REQUIRED, True, d.verify_flags))
+        self.assertTrue(c.get_ca_certs()); self.assertFalse([x for x in c.get_ca_certs() if ssl.cert_time_to_seconds(x["notAfter"]) < time.time()])
+
+    def test_aucun_telechargement_oublie(self):
+        for p in [*(maj.APPLI / "noyau").glob("*.py"), maj.APPLI / "partage" / "installeur.py"]:
+            for l in p.read_text("utf-8").splitlines():
+                if re.search(r"urlopen\(|do_open\(_\w*Https", l) and not re.search(r"127\.0\.0\.1|SERVEUR_IA|urlopen\(q, timeout=120\)", l):
+                    self.assertIn("certificats()", l, p.name)
 
 
 class TestSignature(unittest.TestCase):

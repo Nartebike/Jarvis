@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 from .diction import preparer
+from .maj import certificats
 
 APPLI = Path(__file__).resolve().parent.parent
 ARCHIVE = ("https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-pc-windows-msvc.zip",
@@ -303,7 +304,7 @@ def installer(base: Path | None = None) -> None:
         raise VoixIndisponible(f"Il faut 4 Go libres dans {m.base}.")
     if not m.present():
         print("Téléchargement du moteur…", flush=True)
-        octets = urllib.request.urlopen(ARCHIVE[0], timeout=60).read()
+        octets = urllib.request.urlopen(ARCHIVE[0], timeout=60, context=certificats()).read()
         if hashlib.sha256(octets).hexdigest() != ARCHIVE[1]:
             raise VoixIndisponible("Le fichier reçu n'est pas le bon : installation arrêtée.")
         m.exe.parent.mkdir(exist_ok=True)

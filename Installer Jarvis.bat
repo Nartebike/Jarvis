@@ -48,12 +48,14 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
 import zipfile
+from functools import cache
 from pathlib import Path, PurePosixPath
 
 APPLI = Path(__file__).resolve().parent.parent
@@ -62,6 +64,25 @@ MAX_TELECHARGE = 600 * 2**20
 
 class MajImpossible(Exception):
     """Message prêt à afficher."""
+
+
+@cache
+def certificats() -> ssl.SSLContext:
+    """Les autorités de confiance de Windows, sans les périmées : Python s'y perd et refuse alors des sites sains."""
+    if not hasattr(ssl, "enum_certificates"):
+        return ssl.create_default_context()
+    bons = b""
+    for magasin in ("CA", "ROOT"):
+        for der, genre, usage in ssl.enum_certificates(magasin):
+            if genre == "x509_asn" and (usage is True or ssl.Purpose.SERVER_AUTH.oid in usage):
+                seul = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                try:
+                    seul.load_verify_locations(cadata=der)
+                except ssl.SSLError:
+                    continue
+                if any(ssl.cert_time_to_seconds(x["notAfter"]) > time.time() for x in seul.get_ca_certs()):
+                    bons += der
+    return ssl.create_default_context(cadata=bons) if bons else ssl.create_default_context()
 
 
 # --- signature Ed25519 (RFC 8032), en Python seul : vos amis n'ont aucune bibliothèque à installer
@@ -171,7 +192,7 @@ class Source:
 
     def telecharger(self, quoi: str, patience: float, avancer=lambda fait: None, limite: int = MAX_TELECHARGE) -> bytes:
         try:
-            with urllib.request.urlopen(urllib.request.Request(self.adresse(quoi), headers={"User-Agent": "jarvis-pc"}), timeout=patience) as r:
+            with urllib.request.urlopen(urllib.request.Request(self.adresse(quoi), headers={"User-Agent": "jarvis-pc"}), timeout=patience, context=certificats()) as r:
                 res = bytearray()
                 while morceau := r.read(1 << 18):
                     res += morceau
@@ -519,7 +540,7 @@ def installer_ia(d: Path) -> bool:
         if not ia_en_marche():
             if not (d / "Ollama" / "ollama.exe").exists():
                 archive, h, n = d / "ollama.zip", hashlib.sha256(), 0
-                with urllib.request.urlopen(OLLAMA[0], timeout=60) as r, archive.open("wb") as f:
+                with urllib.request.urlopen(OLLAMA[0], timeout=60, context=maj.certificats()) as r, archive.open("wb") as f:
                     while morceau := r.read(1 << 20):
                         f.write(morceau)
                         h.update(morceau)

@@ -176,7 +176,7 @@ def installer_ia(d: Path) -> bool:
         if not ia_en_marche():
             if not (d / "Ollama" / "ollama.exe").exists():
                 archive, h, n = d / "ollama.zip", hashlib.sha256(), 0
-                with urllib.request.urlopen(OLLAMA[0], timeout=60) as r, archive.open("wb") as f:
+                with urllib.request.urlopen(OLLAMA[0], timeout=60, context=maj.certificats()) as r, archive.open("wb") as f:
                     while morceau := r.read(1 << 20):
                         f.write(morceau)
                         h.update(morceau)
