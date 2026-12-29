@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,7 +30,7 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 CODE = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(WEB.iterdir()) if p.is_file())).hexdigest()[:12]  # change à chaque version de la fenêtre
 PERSONNALITE = Path(__file__).resolve().parent.parent / "personnalite.txt"
 MAX_PHOTOS, MAX_PHOTO, MAX_VUES = 12, 100 * 2**20, 24
-JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+JOURS = outils.JOURS
 
 
 class Jarvis:
@@ -110,8 +110,9 @@ class Jarvis:
         guide = " Tu le guides à l'écran, qui a pu changer depuis." if self.guidait() else ""
         if sujet := self.photos_en_cours():
             guide += f" Vous parlez de photos : {sujet}."
-        return (f"Nous sommes le {JOURS[n.weekday()]} {n:%d/%m/%Y}, il est {n:%H:%M}. "
-                f"Rappels prévus : {rappels or 'aucun'}. {ouvert} Vouvoie l'utilisateur, sauf s'il a demandé le contraire."
+        jours = ", ".join(f"{JOURS[(d := n + timedelta(days=k)).weekday()]} {d:%d/%m/%Y}" for k in range(1, 8))
+        return (f"Nous sommes le {JOURS[n.weekday()]} {n:%d/%m/%Y}, il est {n:%H:%M}. Les jours suivants : {jours}. "
+                f"Rappels prévus : {rappels or 'aucun'}. {ouvert} Dis toujours « vous » à l'utilisateur, jamais « tu », sauf s'il l'a demandé."
                 + guide + dossiers + photos + self.atelier.contexte()
                 + ("\nAussi dans ta mémoire :\n" + "\n".join(utiles) if utiles else ""))
 
@@ -152,6 +153,11 @@ class Jarvis:
 
     def en_direct(self, texte: str, executer) -> str:
         """« Clique », « ferme cette fenêtre » : le geste part aussitôt, sans passer par l'IA. Vide : ce n'est pas un ordre de ce genre."""
+        if (permanent := gestes.acces_permanent(texte)) is not None:
+            if permanent:  # une voix dans le salon, ou un texte lu, pourrait le dire : l'allumer demande votre clic
+                return "L'accès permanent est déjà allumé." if self.gardien.permanent else "C'est à vous de l'allumer, avec le bouton « Accès permanent » en haut de ma fenêtre."
+            self.gardien.permettre("messages", "", "demander")
+            return "C'est coupé. Je vous demanderai avant chaque envoi."
         if sys.platform != "win32" or (self.atelier.resume() or {}).get("phase") in ("plan", "accord", "à valider") and len(texte.split()) < 3:
             return ""  # « valide » s'adresse alors à l'atelier
 
@@ -246,6 +252,9 @@ class Jarvis:
                 montrer({"id": self.garder_vue(octets, titre), "titre": titre, **({"avant": self.garder_vue(avant, titre)} if avant else {}),
                          **({"fichier": self.garder_vue(fichier, titre)} if fichier else {})})
             demande.montrer = afficher
+            chez = "ollama" if r["modeles"].get("ollama") else f  # vos messages restent sur ce PC dès que c'est possible
+            demande.correcteur = "" if chez == "ollama" else cerveaux.FOURNISSEURS[f]["nom"]
+            demande.corriger = lambda message, consigne="": cerveaux.corriger(chez, r["cles"].get(chez, ""), r["modeles"][chez], message, self.arret or cerveaux.Arret(), consigne)
             if payant:
                 local = r["modeles"].get("ollama") or cerveaux.FOURNISSEURS["ollama"]["modeles"][0]
 
@@ -262,6 +271,7 @@ class Jarvis:
             def parler(phrase: str) -> None:
                 dit.append(phrase)
                 dire(phrase)
+            demande.dire = parler
 
             def executer(nom: str, args: dict) -> str:
                 res = outils.executer(self.gardien, nom, args)
@@ -360,7 +370,7 @@ class Jarvis:
             "memoire": self.st.memoire.version, "projet": self.st.memoire.resume(), "rappels": self.st.rappels(),
             "confirmation": {k: a[k] for k in ("id", "question", "application")} if a else None,
             "journal": self.gardien.lignes, "atelier": self.atelier.resume(), "annonce": bool(self.atelier.annonces),
-            "regarde": self.regarde, "agit": self.agit, "photos": [{"id": p["id"], "nom": p["nom"], "vue": p["vue"]} for p in self.photos],
+            "regarde": self.regarde, "agit": self.agit, "permanent": self.gardien.permanent, "photos": [{"id": p["id"], "nom": p["nom"], "vue": p["vue"]} for p in self.photos],
             "publiee": {**{k: self.publiee.get(k) for k in ("version", "date", "nouveautes")}, "auto": r["maj_auto"] and maj.Source.lire() is not None} if self.publiee else None,
             "sonne": any(x["quand"] <= datetime.now().isoformat() for x in self.st.rappels()),
         }

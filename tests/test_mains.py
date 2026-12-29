@@ -23,7 +23,7 @@ class FauxWindows:
     def __init__(self):
         self.souris, self.touche, self.clics, self.tape, self.appuis, self.crans = (500, 500), 0, [], "", [], 0
         self.pile, self.reduites, self.grandes, self.tetues, self.boutons, self.quand, self.choisi, self.champs = [], set(), set(), set(), {}, {}, None, {}
-        self.apres_envoi = lambda: None
+        self.apres_envoi, self.classes, self.cage = lambda: None, {}, (0, 0, 3840, 1080)
 
     def ajouter(self, h, titre, programme, zone, *noms):
         self.pile.append(Fenetre(h, titre, programme, zone, titre == "Jarvis"))
@@ -68,6 +68,8 @@ class FauxWindows:
 
     def GetAncestor(self, h, _): return h
     def GetForegroundWindow(self): return self.pile[0].poignee if self.pile else 0
+    def GetClassNameW(self, h, b, n): b.value = self.classes.get(getattr(h, "value", h), "Fenetre")
+    def GetClipCursor(self, r): r._obj.left, r._obj.top, r._obj.right, r._obj.bottom = self.cage; return 1
     def SetForegroundWindow(self, h): f = self.f(h); self.pile.remove(f); self.pile.insert(0, f)
     def IsIconic(self, h): return h in self.reduites
     def IsZoomed(self, h): return h in self.grandes
@@ -86,6 +88,7 @@ class FauxWindows:
 
     def GetMonitorInfoW(self, m, i):
         z = i._obj.libre; z.left, z.top, z.right, z.bottom = (0, 0, 1920, 1032) if m == 1 else (1920, 0, 3840, 1032)
+        z = i._obj.zone; z.left, z.top, z.right, z.bottom = (0, 0, 1920, 1080) if m == 1 else (1920, 0, 3840, 1080)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows seulement")
@@ -206,7 +209,8 @@ class Tests(unittest.TestCase):
         self.w.apres_envoi = lambda: self.arret.arreter()  # « arrête », dit à voix haute
         self.assertEqual(self.dire("tape bonjour", "utiliser_souris", geste="deplacer", ecran="droite"), "Arrêté."); self.assertEqual(self.arret.raison, "")
         self.w.apres_envoi = lambda: None; o = agir.Ordinateur(self.g, Demande("x", cerveaux.Arret()))
-        with o:  # même quand Jarvis réfléchit entre deux gestes
+        with o:  # même quand Jarvis réfléchit entre deux gestes, dès qu'il se sert de la souris
+            o.mains.surveiller()
             self.w.souris = 10, 10; time.sleep(.1); self.assertTrue(o.arret.demande.is_set())
 
     def test_repondre_a_une_question_n_arrete_pas(self):

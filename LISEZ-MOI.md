@@ -29,7 +29,7 @@ Google propose une offre gratuite pour Gemini, limitée en nombre de messages, �
 
 ## Phrases à essayer
 - « Jarvis, retiens que j'ai entraînement le mardi. »
-- « Jarvis, rappelle-moi de sortir les pâtes dans 10 minutes. »
+- « Jarvis, rappelle-moi de sortir les pâtes dans 10 minutes. », « Fais-moi penser à appeler le garage lundi à 9 h. », « Préviens-moi demain à 8 h qu'il faut payer le loyer. »
 - « Jarvis, quel temps fait-il à Lyon ? »
 - « Jarvis, mets du jazz. »
 - « Jarvis, quelle est la dernière version de Python ? » (il cherche, lit les pages et affiche ses sources)
@@ -39,6 +39,10 @@ Google propose une offre gratuite pour Gemini, limitée en nombre de messages, �
 - « Jarvis, ouvre Discord. » (il demande votre accord : répondez « oui »)
 - « Jarvis, regarde mon écran : qu'est-ce qui bloque ? »
 - « Jarvis, clique sur Paramètres. », « Déplace cette fenêtre sur l'écran de droite. », « Ouvre Discord et va dans mes paramètres. »
+- « Jarvis, corrige mon message. » (dans Discord ou ailleurs : il corrige les fautes sur place, sans envoyer) puis « Remets comme avant. »
+- « Jarvis, corrige mon message et envoie-le. », même pendant un jeu (voir **Pendant un jeu**)
+- « Jarvis, s'il pleut demain à Lyon, rappelle-moi le parapluie à 8 h. », « En fait, plutôt à 9 h. »
+- « Jarvis, combien de jours avant le 14 février ? »
 - Glissez des photos dans la fenêtre, puis : « Laquelle est la meilleure ? », « Éclaircis la deuxième. »
 - « Jarvis, explique-moi ce projet. » (après avoir ajouté son dossier dans **Permissions**)
 - « Jarvis, programme-moi un jeu du pendu. » (il propose un plan et attend votre « oui »)
@@ -53,6 +57,14 @@ Google propose une offre gratuite pour Gemini, limitée en nombre de messages, �
 - **Messages** : ils sont envoyés à l'IA choisie, avec les souvenirs, le projet ouvert et les rappels. Avec Ollama, ils restent sur votre PC.
 - **Voix** : 43 voix au choix dans **Réglages > Voix**. Le groupe « Style Jarvis » contient des voix de majordome français créées pour ce projet ; elles n'imitent aucun acteur. Elles sont calculées sur votre PC ; ce que dit Jarvis n'est pas envoyé en ligne.
 - **Rappels** : ils ne sonnent que si Jarvis est ouvert.
+
+## Sa façon de réfléchir
+Avec l'IA de ce PC, Jarvis répond d'un trait aux demandes simples. Pour les autres (calcul, condition, plusieurs actions, « en fait », « annule-le »…), il réfléchit d'abord : comptez quelques secondes de plus, et davantage si un jeu occupe la carte graphique.
+- **Calculs, heures et dates** : une calculatrice du programme les fait, l'IA ne compte pas de tête.
+- **Ce qu'il promet** : s'il dit « je programme un rappel » sans l'avoir fait, le programme le rattrape avant qu'il ne parle. S'il n'y arrive pas, il vous le dit.
+- **Les dates** : quand vous dites « lundi à 9 h » ou « demain soir à 8 h », c'est le programme qui compte la date, pas l'IA.
+- **Ce qu'il ne sait pas** : si vous ne donnez pas l'heure d'un rappel, il la demande, et votre réponse complète la demande.
+- Il peut encore se tromper : vérifiez ce qui compte vraiment.
 
 ## Internet
 Jarvis cherche quand la réponse a pu changer : prix, actualité, versions, documentation. Il lit trois pages au plus par recherche, les sites officiels d'abord, et le programme affiche les adresses sous la réponse.
@@ -90,13 +102,59 @@ Jarvis se sert de votre PC sous vos yeux, sur un ou plusieurs écrans : la souri
 | Ouvrir au bon endroit | « Ouvre Chrome sur le deuxième écran. » |
 | Une demande en plusieurs gestes | « Va dans les réglages et active le mode sombre. » |
 
-- **L'arrêter net** : bougez la souris, appuyez sur Échap, ou dites « Arrête de parler ». Le geste en cours s'interrompt.
+- **L'arrêter net** : appuyez sur Échap, ou dites « Arrête de parler ». Quand c'est lui qui déplace la souris ou qui clique, la bouger l'arrête aussi. Pour lire, corriger, traduire ou écrire, votre souris reste à vous : la bouger n'arrête rien.
 - **Comment il vise** : il lit d'abord les noms et les places des boutons que Windows décrit, puis regarde l'image si le nom n'y est pas. S'il ne trouve pas, ou s'il hésite entre deux boutons, il ne clique pas et vous le dit.
 - **Il vérifie** : après chaque geste, il regarde ce qui a changé. Pour une case ou une option, le programme lit son état dans Windows au lieu de croire l'IA.
-- **Il demande votre accord** avant d'envoyer, de publier, de supprimer, d'installer ou d'accepter quelque chose, et avant d'écrire un texte que vous n'avez pas dit.
+- **Il demande votre accord** avant d'envoyer, de publier, de supprimer, d'installer ou d'accepter quelque chose, et avant d'écrire un texte que vous n'avez pas dit. Seule exception, si vous l'allumez : l'**accès permanent** à vos messages (plus bas).
 - **Il refuse toujours** : les mots de passe, les cartes bancaires, les boutons de paiement, les terminaux, le gestionnaire des tâches, les gestionnaires de mots de passe et ses propres boutons.
-- **Limites** : une demande en plusieurs gestes prend une vingtaine de secondes pour trois clics, s'arrête à 14 gestes ou 4 minutes, et demande l'IA sur ce PC (Ollama). Avec une IA par clé, les ordres directs marchent quand le bouton a un nom. Les logiciels lancés en administrateur ne se laissent pas commander, et les jeux n'ont pas été essayés.
+- **Limites** : une demande en plusieurs gestes prend une vingtaine de secondes pour trois clics, s'arrête à 14 gestes ou 4 minutes, et demande l'IA sur ce PC (Ollama). Avec une IA par clé, les ordres directs marchent quand le bouton a un nom. Les logiciels lancés en administrateur ne se laissent pas commander, et il n'écrit jamais de texte dans un jeu.
 - **Couper** : **Permissions > Souris et clavier > Jamais**.
+
+## Corriger vos messages
+Écrivez dans Discord, dans votre navigateur ou dans le Bloc-notes, puis demandez. Jarvis lit le champ, corrige les fautes sur place, et **n'envoie rien** sauf si vous le dites.
+
+| Vous voulez | Dites |
+|---|---|
+| Corriger les fautes | « Corrige mon message. », « Corrige les fautes. », « Corrige ce que j'ai écrit sur Discord. » |
+| Corriger un seul passage | Sélectionnez-le, puis « Corrige mon message. » |
+| Revenir en arrière | « Remets comme avant. » |
+| L'entendre | « Lis mon message. » |
+| Le traduire | « Traduis mon message en anglais. », « Traduis mon message en anglais et envoie-le. » |
+| Le réécrire | « Rends mon message plus poli. » |
+| Un texte donné dans la discussion | « Corrige cette phrase : ils ont manger. » (il répond avec la phrase corrigée) |
+| Un message Discord déjà envoyé | « Corrige mon dernier message. » |
+| Corriger et envoyer | « Corrige mon message et envoie-le. » |
+| Envoyer ce qui est écrit | « Envoie-le. » |
+| Dicter un message | « Dis-leur que j'arrive dans cinq minutes. », « Écris j'arrive dans cinq minutes dans Discord et envoie. » |
+| Dicter en français, écrire en anglais | « Dis-leur en anglais que j'arrive dans cinq minutes. » |
+
+- **Seuls les mots fautifs changent** : les mentions, les liens, les emojis, les nombres et votre style restent. Si l'IA change le sens ou répond au message, le programme refuse et n'y touche pas.
+- **Vos messages restent sur ce PC** : c'est l'IA locale qui corrige, même si vous discutez avec une IA par clé. Sans IA locale, Jarvis vous demande avant d'envoyer le texte en ligne.
+- **La grammaire** : il connaît les règles qui trompent le plus (a/à, ces/ses/c'est, -er/-é, « les photos que j'ai prises », « elles se sont parlé », « si j'avais »…). Une partie est vérifiée par le programme, pas seulement par l'IA.
+- **Les fautes de frappe** : « viocei » devient « voici », « srevuer » devient « serveur ». Les prénoms, les surnoms et les mots qu'il ne connaît pas restent. Il comprend aussi « le pied du cerveau » quand vous parlez de l'IP d'un serveur.
+- **La traduction** : il comprend les raccourcis (« tkt », « jpp »), garde les noms, les liens et les nombres, et change l'heure à l'anglaise (« 18h » devient « 6pm »). Sans langue précisée, il traduit en anglais. L'anglais est le mieux essayé.
+- **« Dis-leur… » envoie le message** dans la conversation ouverte dans Discord. « Écris… » l'écrit sans l'envoyer. « Dis à Paul… » demande votre accord si ce n'est pas sa conversation qui est ouverte.
+- **Relisez quand même** : il se trompe encore quand la phrase peut se lire de deux façons (« ces devoirs » ou « ses devoirs »), ou quand la dictée a écrit un autre mot (« carte mer » pour « carte mère »).
+- **Limites** : 4 000 lettres à la fois, et seulement les logiciels qui laissent Windows lire leur texte. Google Docs n'a pas été essayé.
+
+### L'accès permanent
+Par défaut, Jarvis demande « d'accord ? » avant d'envoyer un message. Le bouton **Accès permanent**, en haut de la fenêtre, lui permet de ne plus demander.
+
+- **L'allumer** : cliquez sur le bouton, lisez, puis **Allumer**. Le bouton devient orange. Jarvis ne peut pas l'allumer lui-même, même si vous le lui dites.
+- **Le couper** : cliquez de nouveau, ou dites « Jarvis, coupe l'accès permanent ». C'est immédiat.
+- **Ce qu'il permet** : corriger, écrire et envoyer un message **quand vous le demandez**. « Corrige mon message » tout seul n'envoie jamais.
+- **Ce qui demande toujours votre accord** : supprimer, installer, publier, ouvrir une application, envoyer après avoir lu une page web, et écrire à quelqu'un dont la conversation n'est pas ouverte (« dis à Paul… » alors que vous êtes dans #général).
+- **Attention** : le message part pour de vrai, et une voix proche de votre micro peut aussi donner un ordre. Coupez-le quand vous n'en avez plus besoin. Tout est noté dans le journal.
+
+### Pendant un jeu
+Dites votre phrase sans quitter le jeu. Jarvis lit et corrige le message pendant que vous jouez, attend que vous lâchiez les touches, passe dans Discord moins d'une seconde, puis vous ramène au jeu.
+
+- **Avant de jouer** : allumez l'accès permanent, activez le micro et laissez la bonne conversation ouverte dans Discord.
+- **Lâchez les touches un instant** : tant que vous en tenez une, il attend, et vous le dit à voix haute au bout de 4 secondes (45 secondes au plus). Sinon, vos touches s'écriraient dans le message.
+- **Bouger la souris ne l'arrête pas**, et Échap reste à votre jeu pendant qu'il prépare le message. Pour l'arrêter, dites « Arrête » ; une fois dans Discord, Échap l'arrête aussi.
+- **Les jeux en fenêtre** sont reconnus aussi.
+- **Il ne touche jamais au jeu** : rien n'y est écrit ni cliqué.
+- **Mode d'affichage** : choisissez « fenêtré sans bordure » dans les options du jeu. En plein écran exclusif, le jeu peut se réduire quand Discord passe devant.
 
 ## Photo
 Glissez, collez ou choisissez jusqu'à 12 photos, ou autorisez un dossier. Jarvis donne son avis (cadrage, lumière, netteté, horizon), compare, trie et retouche.
@@ -145,6 +203,8 @@ Vous publiez depuis votre PC avec **Publier pour mes amis.bat** ; leur Jarvis se
 | Sa recherche sur Internet | `noyau/web.py` |
 | Sa mémoire et les projets | `noyau/memoire.py` |
 | Ses yeux et ses conseils photo | `noyau/ecran.py`, `noyau/photo.py`, `noyau/image.py` |
+| Sa correction des messages | `noyau/ecrit.py` (comparer, vérifier, ne toucher qu'aux fautes) |
+| Ses calculs | `noyau/calcul.py` |
 | Ses mains | `noyau/gestes.py` (comprendre un ordre direct), `noyau/agir.py` (viser, agir, vérifier), `noyau/boutons.py` (lire les boutons), `noyau/mains.py` (souris, clavier, fenêtres, arrêt) |
 | Son atelier | `noyau/atelier.py`, `noyau/projet.py` (comprendre un projet), `noyau/enclos.py` (lancer le code enfermé) |
 | Les IA | `noyau/cerveaux.py` |

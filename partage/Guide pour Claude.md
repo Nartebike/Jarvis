@@ -40,7 +40,7 @@ Ensuite, Jarvis s'ouvre avec le raccourci du Bureau et se met à jour tout seul 
 | « Jarvis s'est arrêté à cause d'une erreur » | Copier le texte de la fenêtre noire et l'envoyer à Claude. Si cela arrive juste après une mise à jour, répondre O pour revenir à la version d'avant. |
 
 ## Bon à savoir
-- **Il peut se servir de la souris et du clavier**, quand on le lui demande : « Clique sur Paramètres », « Mets cette fenêtre sur l'écran de droite ». Pour l'arrêter net : bouger la souris ou appuyer sur Échap. Pour l'interdire : **Permissions > Souris et clavier > Jamais**. Les demandes en plusieurs gestes (« va dans les réglages et active le mode sombre ») ne marchent qu'avec l'IA sur le PC, pas avec la clé Google.
+- **Il peut se servir de la souris et du clavier**, quand on le lui demande : « Clique sur Paramètres », « Mets cette fenêtre sur l'écran de droite ». Pour l'arrêter net : appuyer sur Échap, ou bouger la souris quand c'est lui qui s'en sert. Pour l'interdire : **Permissions > Souris et clavier > Jamais**. Les demandes en plusieurs gestes (« va dans les réglages et active le mode sombre ») ne marchent qu'avec l'IA sur le PC, pas avec la clé Google.
 - **Où sont les données** : dans le dossier `donnees` de Jarvis, sur ce PC. L'ami qui a partagé Jarvis ne les voit pas.
 - **Couper les mises à jour** : **Réglages > Version**.
 - **Désinstaller** : fermer Jarvis, puis supprimer son dossier et le raccourci du Bureau. Rien d'autre n'a été installé.

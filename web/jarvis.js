@@ -272,7 +272,7 @@ let empreinte = '';
 async function rafraichir() { montrerEtat(await api('etat')); }
 function montrerEtat(nouvel) {
   if (infos.code && nouvel.code !== infos.code) return location.reload(); // Jarvis a été mis à jour : une fenêtre restée sur l'ancien code se comporterait mal
-  infos = nouvel;
+  infos = nouvel; montrerAcces();
   montrerConfirmation(infos.confirmation); montrerPhotos(); montrerAtelier();
   const f = infos.fournisseurs.find(x => x.id === infos.fournisseur);
   $('cerveau').textContent = (f ? `${f.nom} · ${infos.modeles[f.id]}` : 'Aucun cerveau relié') + (infos.projet ? ` · Projet ${infos.projet.nom}` : '');
@@ -378,8 +378,13 @@ $('m-supprimer').onclick = () => { // deux clics ; et le journal permet encore d
 
 // ---------- permissions et journal
 const NIVEAUX = {internet: {toujours: 'Toujours permettre', demander: 'Demander à chaque fois', jamais: 'Jamais'}, code: {demander: 'Demander à chaque fois', jamais: 'Jamais'}, ecran: {toujours: 'Quand je le demande', demander: 'Demander à chaque fois', jamais: 'Jamais'}, application: {demander: 'Demander', toujours: 'Toujours permettre', jamais: 'Jamais'}, dossier: {interdit: 'Interdit', lecture: 'Lecture', modification: 'Modification'}};
-NIVEAUX.mains = NIVEAUX.ecran;
-const GENERALES = ['internet', 'ecran', 'mains', 'code'];
+NIVEAUX.mains = NIVEAUX.ecran; NIVEAUX.messages = {demander: 'Demander avant d’envoyer', permanent: 'Accès permanent'};
+const GENERALES = ['internet', 'ecran', 'mains', 'messages', 'code'];
+// L'accès permanent : l'allumer demande un clic après lecture, le couper est immédiat.
+$('b-acces').onclick = () => infos.permanent ? permettre('messages', 'messages', 'demander') : $('acces').showModal();
+$('acces-oui').onclick = () => { $('acces').close(); permettre('messages', 'messages', 'permanent').then(() => { if ($('p-mains').value !== 'jamais') return; if ($('permissions').hidden) $('b-permissions').click(); $('info-permissions').textContent = 'La souris et le clavier sont coupés : rallumez-les ci-dessous pour que l’accès permanent serve.'; }); };
+$('acces-non').onclick = () => $('acces').close();
+function montrerAcces() { const b = $('b-acces'); b.setAttribute('aria-pressed', !!infos.permanent); b.textContent = infos.permanent ? 'Accès permanent allumé' : 'Accès permanent'; }
 let tableauVu = '';
 async function permettre(genre, nom, niveau) {
   const p = $('info-permissions'); p.className = ''; p.textContent = '';

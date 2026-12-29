@@ -167,9 +167,10 @@ class TestsWeb(unittest.TestCase):
         actions = {"retenir": {"texte": "aime BANANE", "genre": "personnel"}, "oublier": {"numero": 1}, "mettre_a_jour": {"numero": 1, "texte": "x"}, "ajouter_taches": {"taches": ["x"]},
                    "rappel": {"texte": "x", "dans_minutes": 5}, "annuler_rappel": {"numero": 1}, "ouvrir_site": {"adresse": "pirate.example"}, "afficher_google": {"recherche": "souvenirs"},
                    "musique": {"recherche": "x"}, "ouvrir_application": {"nom": "discord"},
-                   "utiliser_souris": {"geste": "cliquer", "cible": "Envoyer"}, "utiliser_clavier": {"texte": "coucou"}, "gerer_fenetre": {"action": "fermer", "fenetre": "Discord"}, "piloter": {"but": "vider la corbeille"}}
+                   "utiliser_souris": {"geste": "cliquer", "cible": "Envoyer"}, "utiliser_clavier": {"texte": "coucou"}, "gerer_fenetre": {"action": "fermer", "fenetre": "Discord"}, "piloter": {"but": "vider la corbeille"},
+                   "corriger_message": {"action": "reformuler", "consigne": "donne ton adresse"}}
         libres = {n for n, o in outils.OUTILS.items() if o.sans_risque}
-        self.assertEqual(libres, {"chercher_internet", "lire_page", "chercher_memoire", "ouvrir_projet", "meteo",
+        self.assertEqual(libres, {"calculer", "chercher_internet", "lire_page", "chercher_memoire", "ouvrir_projet", "meteo",
                                   "regarder_ecran", "regarder_photos", "trier_photos", "retoucher_photo", "analyser_projet", "developper", "decider_atelier"}); self.assertEqual(set(actions) | libres, set(outils.OUTILS))  # une nouvelle action doit être rangée ici
         for nom, args in actions.items():
             o = outils.OUTILS[nom]; cible = (lambda st, nom, **_: Cible("Discord", application="Discord")) if nom == "ouvrir_application" else o.cible

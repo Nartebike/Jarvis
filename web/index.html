@@ -17,6 +17,7 @@
   <h1>J.A.R.V.I.S.</h1>
   <span id="cerveau">Aucun cerveau relié</span>
   <nav>
+    <button id="b-acces" aria-pressed="false" title="Écrire, corriger et envoyer vos messages sans vous demander à chaque fois">Accès permanent</button>
     <button id="b-plein">Plein écran</button>
     <button id="b-atelier" aria-expanded="false" aria-controls="atelier">Atelier</button>
     <button id="b-memoire" aria-expanded="false" aria-controls="memoire">Mémoire</button>
@@ -86,8 +87,11 @@
   <p>Jarvis regarde l’écran une seule fois, quand votre phrase le demande. L’image est analysée sur ce PC, n’est jamais enregistrée ni envoyée en ligne. Il refuse si un gestionnaire de mots de passe est visible.</p>
   <label>Regarder l’écran <select id="p-ecran" data-cle="ecran"></select></label>
   <h2>Souris et clavier</h2>
-  <p>Jarvis clique, écrit et déplace les fenêtres quand vous le demandez. Pour l’arrêter net : bougez la souris, appuyez sur Échap, ou dites « Jarvis, arrête ». Il demande votre accord avant d’envoyer, de supprimer, d’installer ou d’accepter quoi que ce soit. Il ne touche jamais aux mots de passe, aux paiements, ni à ses propres boutons.</p>
+  <p>Jarvis clique, écrit et déplace les fenêtres quand vous le demandez. Pour l’arrêter net : appuyez sur Échap ou dites « Jarvis, arrête ». Quand il se sert de la souris, la bouger l’arrête aussi. Il demande votre accord avant d’envoyer, de supprimer, d’installer ou d’accepter quoi que ce soit. Il ne touche jamais aux mots de passe, aux paiements, ni à ses propres boutons.</p>
   <label>Se servir de mon PC <select id="p-mains" data-cle="mains"></select></label>
+  <h2>Accès permanent aux messages</h2>
+  <p>Allumé, Jarvis corrige, écrit et envoie vos messages dès que vous le demandez, sans poser la question : pratique pendant un jeu. Vous le coupez quand vous voulez, ici, avec le bouton du haut, ou en disant « coupe l’accès permanent ».</p>
+  <label>Mes messages <select id="p-messages" data-cle="messages"></select></label>
   <h2>Code</h2>
   <p>Dans l’Atelier, le code s’exécute dans un enclos : sans Internet et sans accès à vos fichiers.</p>
   <label>Lancer du code <select id="p-code" data-cle="code"></select></label>
@@ -153,6 +157,14 @@
 </aside>
 
 <dialog id="grande" aria-label="Image agrandie"></dialog>
+<dialog id="acces" aria-labelledby="acces-titre">
+  <h2 id="acces-titre">Donner l’accès permanent ?</h2>
+  <p>Quand vous le demandez, Jarvis pourra, sans vous poser la question :</p>
+  <ul><li>corriger le message que vous écrivez, ou le dernier envoyé dans Discord</li><li>écrire et envoyer un message dans une conversation</li><li>faire corriger ce message par votre IA en ligne, si vous en utilisez une</li></ul>
+  <p>Il demandera toujours avant de supprimer, d’installer, de publier ou d’ouvrir une application, et si la conversation ouverte n’est pas celle que vous avez nommée. Les mots de passe, les cartes et les paiements restent interdits.</p>
+  <p>Un message envoyé trop vite part pour de vrai. Tout est noté dans le journal.</p>
+  <div class="rang"><button id="acces-oui">Allumer</button><button id="acces-non">Pas maintenant</button></div>
+</dialog>
 <dialog id="confirmation"><p id="question"></p><div class="rang"><button id="oui">Oui</button><button id="non">Non</button><button id="toujours">Toujours</button></div></dialog>
 <script src="/coeur.js"></script>
 <script src="/jarvis.js"></script>

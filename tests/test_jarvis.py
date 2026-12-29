@@ -313,7 +313,7 @@ class Tests(unittest.TestCase):
         self.assertIn("Rappel n°1", outils.rappel(self.st, "pâtes", dans_minutes=10))
         self.assertIn("à 18:00", outils.rappel(self.st, "Léa", dans_minutes=0, date_heure="2099-01-01T18:00"))
         self.assertTrue(self.st.supprimer_rappel(2))
-        self.assertIn("déjà passée", outils.rappel(self.st, "x", date_heure="2020-01-01T10:00"))
+        self.assertIn("déjà passé", outils.rappel(self.st, "x", date_heure="2020-01-01T10:00"))
         self.assertEqual(self.st.rappels_echus(), [])
         self.st.ajouter_rappel(datetime.now() - timedelta(seconds=1), "four")
         self.assertEqual([r["texte"] for r in self.st.rappels_echus()], ["four"])

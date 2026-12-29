@@ -24,7 +24,8 @@ NIVEAUX_INTERNET = ("toujours", "demander", "jamais")      # sans réglage : tou
 NIVEAUX_ECRAN = ("toujours", "demander", "jamais")         # « toujours » = chaque fois que VOUS le demandez, jamais de lui-même
 NIVEAUX_CODE = ("demander", "jamais")                      # lancer du code : votre accord à chaque fois, ou jamais
 NIVEAUX_MAINS = ("toujours", "demander", "jamais")         # souris et clavier : « toujours » = quand VOUS le demandez ; un geste sensible demande votre accord de toute façon
-GENERALES = {"internet": NIVEAUX_INTERNET, "ecran": NIVEAUX_ECRAN, "mains": NIVEAUX_MAINS, "code": NIVEAUX_CODE}  # la première valeur est celle sans réglage
+NIVEAUX_MESSAGES = ("demander", "permanent")               # « permanent » : écrire, corriger et envoyer VOS messages sans question ; rien d'autre
+GENERALES = {"internet": NIVEAUX_INTERNET, "ecran": NIVEAUX_ECRAN, "mains": NIVEAUX_MAINS, "messages": NIVEAUX_MESSAGES, "code": NIVEAUX_CODE}  # la première valeur est celle sans réglage
 # Toujours soumis à votre accord, quels que soient les réglages.
 SENSIBLES = {"supprimer": "Supprimer", "publier": "Publier", "acheter": "Acheter", "envoyer": "Envoyer"}
 
@@ -59,6 +60,7 @@ class Cible:
     nom: str = ""
     question: str = ""
     demander: bool = False                 # poser cette question même si l'action n'est pas sensible
+    message: bool = False                  # il s'agit d'un de vos messages : l'accès permanent peut suffire
     application: str = ""
     donnees: str = ""                      # souvenirs, projet, rappels ou conversation à copier avant
     lignes: object = None                  # la partie à copier ; sinon tout
@@ -71,6 +73,7 @@ class Demande:
     texte: str = ""
     arret: object = None
     annoncer: Callable[[str], None] = lambda t: None  # ce que Jarvis fait, affiché pendant l'attente
+    dire: Callable[[str], None] = lambda t: None      # le dit à voix haute tout de suite, avant la réponse
     web: bool = False      # un texte écrit par quelqu'un d'autre a été lu : à partir de là, toute action demande votre accord
     origine: str = "lu des pages web"
     recherches: int = 0
@@ -83,6 +86,8 @@ class Demande:
     photos: list[dict] = field(default_factory=list)      # celles que vous avez déposées dans la fenêtre
     main: Callable[[bool], None] = lambda actif: None     # « Jarvis se sert de votre PC »
     local: str = ""        # l'IA de ce PC qui sait voir ; vide si elle n'est pas installée
+    corriger: Callable[[str, str], str] | None = None  # corrige un texte, ou le réécrit selon une consigne
+    correcteur: str = ""   # l'IA en ligne qui le ferait ; vide si c'est celle de ce PC
     voir: Callable | None = None  # IA en ligne : décrit les images sur ce PC, pour qu'elles ne partent pas
 
     def lire_ailleurs(self, origine: str) -> None:
@@ -121,6 +126,12 @@ class Gardien:
     def permissions(self) -> dict:
         return {"dossiers": {}, "applications": {}, **{k: n[0] for k, n in GENERALES.items()}, **self.st.lire("permissions", {})}
 
+    @property
+    def permanent(self) -> bool:
+        """Votre bouton « Accès permanent » est-il allumé ? Couper la souris et le clavier le coupe aussi."""
+        p = self.permissions()
+        return p["messages"] == "permanent" and p["mains"] != "jamais"
+
     def permettre(self, genre: str, nom: str, niveau: str) -> None:
         """Votre réglage. Un niveau vide le retire."""
         with self.st.verrou:
@@ -141,7 +152,7 @@ class Gardien:
                 if niveau == "toujours" and _PUISSANTES.search(cle):
                     raise Refus("Cette application peut commander tout le PC : Jarvis demandera à chaque fois.")
             elif genre in GENERALES:
-                cle, connus = {"internet": "Internet", "ecran": "Écran", "mains": "Souris et clavier", "code": "Lancer du code"}[genre], GENERALES[genre]
+                cle, connus = {"internet": "Internet", "ecran": "Écran", "mains": "Souris et clavier", "messages": "Accès permanent aux messages", "code": "Lancer du code"}[genre], GENERALES[genre]
             else:
                 raise ValueError("permission inconnue")
             if niveau and niveau not in connus:
@@ -211,7 +222,7 @@ class Gardien:
             n = self.permissions()["mains"]
             if n == "jamais":
                 raise Refus("C'est l'utilisateur qui a coupé la souris et le clavier. Réponds seulement : « Vous m'avez coupé la souris et le clavier. Vous pouvez les rallumer dans Permissions. »")
-            if n == "demander" or c.demander:
+            if n == "demander" and not (c.message and self.permanent) or c.demander:
                 lu = f"Après avoir {self.demande.origine}, " if self.demande.web else ""
                 return self._demander(c.question or f"{lu}Jarvis veut se servir de votre souris et de votre clavier : « {detail} ». D'accord ?")
             return "permis"  # vous venez de le demander ; les gestes sensibles redemandent, un par un

@@ -1,7 +1,7 @@
 """Les mains de Jarvis : la souris, le clavier et les fenêtres, sur tous les écrans.
 
 Ce module fait le geste et surveille l'arrêt. Il refuse de lui-même les endroits où Jarvis ne doit jamais toucher ; pour le reste, c'est le gardien qui décide.
-Trois façons de l'arrêter net : la touche Échap, bouger la souris, ou « arrête ».
+Pour l'arrêter net : la touche Échap ou « arrête » ; et bouger la souris, mais seulement quand c'est lui qui s'en sert.
 """
 from __future__ import annotations
 
@@ -27,6 +27,12 @@ _ETENDUES = {33, 34, 35, 36, 37, 38, 39, 40, 46, 91}
 _INTERDITES = {(91, ord("R")), (91, ord("X")), (91, ord("L")), (16, 17, 27), (17, 18, 46), (18, 115)}
 
 
+# Ce que vous pouvez tenir enfoncé en jouant : souris, lettres, chiffres, flèches, Maj, Ctrl, Espace…
+_TENUES = (1, 2, 4, 5, 6, 8, 9, 13, 16, 17, 18, 27, 32, *range(33, 41), 45, 46, *range(48, 58), *range(65, 91), *range(96, 112), *range(186, 193), *range(219, 223), 226)
+_PAS_UN_JEU = re.compile(r"^(explorer|applicationframehost|textinputhost|searchhost|shellexperiencehost|startmenuexperiencehost|discord\w*|chrome|msedge|firefox|opera|brave|vivaldi|arc|vlc|powerpnt|epicgameslauncher|steam\w*)$", re.I)
+_MOTEURS = re.compile(r"^(grcWindow|sgaWindow|GLFW30|LWJGL|SDL_app|UnityWndClass|UnrealWindow|Valve001|CryENGINE|RiotWindowClass|WINDOWSCLIENT)$", re.I)  # la marque de fabrique des jeux, même dans une petite fenêtre
+CALME = .25  # le temps sans toucher à rien avant de quitter le jeu
+PATIENCE = 4  # au bout de combien de secondes il vous demande de lâcher les touches
 PAS = .01  # entre deux positions de la souris ; les essais le raccourcissent
 
 
@@ -114,6 +120,9 @@ class Mains:
     """Le temps d'une demande. À utiliser avec « with » : la surveillance de l'arrêt s'éteint à la fin."""
     def __init__(self, arret):
         self.arret, self.bouge, self.laisse, self.fini = arret, False, None, threading.Event()
+        self.souris = False  # il se sert de votre souris : la bouger veut alors dire « stop ». Pour lire, corriger, traduire ou écrire, elle est à vous
+        self.jeu = False     # vous jouez
+        self.fond = False    # vous jouez et il n'a encore touché à rien : Échap est pour votre jeu. « Arrête » l'arrête toujours
 
     def __enter__(self):
         _u().GetAsyncKeyState(27)  # oublie un ancien appui
@@ -129,11 +138,16 @@ class Mains:
         """Pendant que Jarvis réfléchit entre deux gestes, vous pouvez toujours reprendre la main."""
         u = _u()
         while not self.fini.wait(.025):
-            if u.GetAsyncKeyState(27) and not self.bouge:
+            if u.GetAsyncKeyState(27) and not self.bouge and not self.fond:
                 return self.lacher("Vous avez appuyé sur Échap : je m'arrête.")
             x, y = self.position()
-            if not self.bouge and self.laisse and abs(x - self.laisse[0]) + abs(y - self.laisse[1]) > 60 and not self.bouge:
+            if self.souris and not self.bouge and self.laisse and abs(x - self.laisse[0]) + abs(y - self.laisse[1]) > 60 and not self.bouge:
                 return self.lacher("Vous avez repris la souris : je vous laisse la main.")
+
+    def surveiller(self) -> None:
+        """Il va se servir de la souris : la bouger devient un ordre d'arrêt, même en jeu."""
+        if not self.souris:
+            self.laisse, self.souris, self.jeu, self.fond = self.position(), True, False, False
 
     def lacher(self, raison: str) -> None:
         self.arret.raison = raison
@@ -264,21 +278,70 @@ class Mains:
         return f
 
     def ecrire(self, texte: str) -> Fenetre:
-        """Lettre par lettre. S'arrête si vous changez de fenêtre : la suite n'ira pas ailleurs."""
-        f = self._permise(self.devant())
-        for lettre in texte.replace("\r", ""):
-            d = self.devant()
+        """Lettre par lettre ; par petits paquets quand un jeu attend. S'arrête si vous changez de fenêtre : la suite n'ira pas ailleurs."""
+        f, texte = self._permise(self.devant()), texte.replace("\r", "")
+        pas = 20 if self.jeu else 1  # un paquet part d'un bloc : rien ne peut s'y glisser
+        for i in range(0, len(texte), pas):
+            d, gestes = self.devant(), []
             if not d or d.poignee != f.poignee:
                 raise GesteImpossible("La fenêtre a changé pendant que j'écrivais : je me suis arrêté.")
-            if lettre == "\n":  # à la ligne, sans jamais envoyer un message par accident
-                self._envoyer(self._touche(16, True), self._touche(13, True), self._touche(13, False), self._touche(16, False))
-            else:
+            for lettre in texte[i:i + pas]:
+                if lettre == "\n":  # à la ligne, sans jamais envoyer un message par accident
+                    gestes += [self._touche(16, True), self._touche(13, True), self._touche(13, False), self._touche(16, False)]
+                    continue
                 b = lettre.encode("utf-16-le")
                 for k in range(0, len(b), 2):
                     c = int.from_bytes(b[k:k + 2], "little")
-                    self._envoyer(_Entree(1, _Un(k=_Clavier(0, c, 4))), _Entree(1, _Un(k=_Clavier(0, c, 6))))
+                    gestes += [_Entree(1, _Un(k=_Clavier(0, c, 4))), _Entree(1, _Un(k=_Clavier(0, c, 6)))]
+            self._envoyer(*gestes)
             self.pause(.012)
         return f
+
+    # --- pendant un jeu
+    @staticmethod
+    def en_jeu(f: Fenetre | None) -> bool:
+        """Un jeu couvre tout un écran, sans bord ni barre des tâches ; ou il est en fenêtre, et Windows le dit."""
+        if not f or f.jarvis or not f.programme or _PAS_UN_JEU.match(f.programme):
+            return False
+        u, m, (g, t, d, b) = _u(), _Moniteur(ctypes.sizeof(_Moniteur)), f.zone
+        classe, c = ctypes.create_unicode_buffer(100), w.RECT()
+        u.GetClassNameW(w.HWND(f.poignee), classe, 100)
+        if _MOTEURS.match(classe.value):
+            return True
+        if u.GetClipCursor(byref(c)) and g - 9 <= c.left < c.right <= d + 9 and t - 9 <= c.top < c.bottom <= b + 9 and (c.right - c.left, c.bottom - c.top) != (u.GetSystemMetrics(78), u.GetSystemMetrics(79)):
+            return True  # il garde votre souris enfermée chez lui : seul un jeu fait cela
+        u.GetMonitorInfoW(u.MonitorFromPoint(w.POINT((g + d) // 2, (t + b) // 2), 2), byref(m))
+        z = m.zone
+        return z.right > z.left and g <= z.left and t <= z.top and d >= z.right and b >= z.bottom and not u.IsZoomed(f.poignee)
+
+    def calme(self, prevenir=lambda: None, patience: float = 45) -> None:
+        """Attend que vous ne teniez plus aucune touche : sinon elles s'écriraient dans votre message, et vos clics iraient dans Discord.
+        prevenir : appelé une fois si l'attente dure ; en plein jeu, vous ne voyez pas ma fenêtre."""
+        u, debut, dit = _u(), time.monotonic(), False
+        depuis = debut
+        while (ici := time.monotonic()) - depuis < CALME:
+            self.arret.verifier()
+            if any(u.GetAsyncKeyState(k) & 0x8000 for k in _TENUES):
+                depuis = time.monotonic()
+            if ici - debut > PATIENCE and not dit:
+                dit = True
+                prevenir()
+            if ici - debut > patience:
+                raise GesteImpossible("Vous teniez toujours des touches, alors je n'ai rien écrit. Lâchez-les une seconde, puis redemandez-moi.")
+            time.sleep(.02)
+
+    def rendre(self, f: Fenetre) -> bool:
+        """Vous remet dans votre jeu, même si vous venez de m'arrêter."""
+        u, vide = _u(), (_Entree * 1)(_Entree(0, _Un(s=_Souris())))
+        if u.IsIconic(f.poignee):
+            u.ShowWindowAsync(f.poignee, 9)
+        for _ in range(15):
+            if u.GetForegroundWindow() == f.poignee:
+                return True
+            u.SendInput(1, vide, ctypes.sizeof(_Entree))
+            u.SetForegroundWindow(f.poignee)
+            time.sleep(.04)
+        return False
 
     # --- les fenêtres
     def activer(self, f: Fenetre) -> None:

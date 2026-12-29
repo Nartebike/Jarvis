@@ -17,7 +17,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from . import agir, ecran, photo, projet, web
+from . import agir, cerveaux, ecran, ecrit, photo, projet, web
+from .calcul import JOURS, CalculImpossible
+from .calcul import calculer as _calculer
+from .calcul import moment_dit
 from .gardien import Cible, Demande, Refus, masquer
 from .image import Image, ImageIllisible, Vu
 from .mains import GesteImpossible
@@ -179,8 +182,58 @@ def lire_page(st, adresse: str, demande: Demande) -> str:
     return web.lire_page(adresse, demande)
 
 
-def rappel(st, texte: str, dans_minutes: float | None = None, date_heure: str | None = None) -> str:
-    if date_heure:  # prioritaire : certaines IA remplissent les deux
+_MOMENT = re.compile(r"\d|\b(?:une?|deux|trois|quatre|cinq|dix|quinze|vingt|trente) |\b(?:heures?|minutes?|midi|minuit|matin\w*|soir\w*|après-midi|nuit|aujourd|demain|lendemain|veille|jours?|semaine|week-?end|mois|an|année|"
+                     r"lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|avant|après|quand|tout à l['’]heure|tout de suite|bientôt|plus tard|"
+                     r"noël|noel|anniversaire|noon|tomorrow|tonight|hour|minute)\b", re.I)
+
+
+def _moment_connu(st, demande: Demande | None, quand: datetime) -> bool:
+    """L'heure vient-elle de vous, ou l'IA l'a-t-elle inventée ? Elle peut aussi venir de sa mémoire (« mon entraînement »)."""
+    if not demande or not demande.texte:
+        return True
+    dits = [demande.texte, *(m["content"] for m in st.conversation()[-4:] if m["role"] == "user")]
+    if any(_MOMENT.search(d) for d in dits):
+        return True
+    return bool(re.search(rf"\b0?{quand.hour} ?(?:h|heures|:)", " ".join(x["texte"] for x in st.memoire.lignes(0)), re.I))
+
+
+_NOMS = {n: k for k, n in enumerate(JOURS)}
+_AUTRE_JOUR = re.compile(r"\b(?:demain|après-demain|aujourd|ce soir|cette nuit|avant|après|dans \w+ (?:jours?|semaines?|mois)|\d+ (?:jours?|semaines?))\b", re.I)
+
+
+def _jours_dits(demande: Demande | None):
+    """Le seul jour de la semaine que vous avez nommé : (son nom, l'écart demandé, les deux dates où il tombe, les deux dates du rappel)."""
+    dit = (demande.texte if demande else "").lower()
+    if len(noms := {n for n in JOURS if re.search(rf"\b{n}\b", dit)}) != 1 or _AUTRE_JOUR.search(dit):
+        return None
+    ecart = -1 if re.search(r"\bveille\b", dit) else 1 if "lendemain" in dit else 0
+    nom, auj = noms.pop(), datetime.now().date()
+    dites = [auj + timedelta(days=(_NOMS[nom] - auj.weekday()) % 7 + k) for k in (0, 7)]
+    return nom, ecart, dites, [d + timedelta(days=ecart) for d in dites]
+
+
+def _bon_jour(demande: Demande | None, quand: datetime) -> datetime:
+    """« lundi à 9 h », et l'IA compte mardi : une erreur d'un jour se corrige ici, sans lui faire tout recommencer.
+    Aujourd'hui et demain sont laissés : « à 20 h, prépare le sac pour lundi » parle d'un autre jour."""
+    if not (j := _jours_dits(demande)) or j[1] or (quand.date() - datetime.now().date()).days < 2:
+        return quand
+    return next((datetime.combine(d, quand.time()) for d in j[3] if abs((quand.date() - d).days) == 1), quand)
+
+
+def _jour_a_verifier(demande: Demande | None, quand: datetime) -> str:
+    """« jeudi, rappelle-le-moi la veille » : le programme recompte le jour, l'IA se trompe parfois d'un cran."""
+    if not (j := _jours_dits(demande)) or quand.date() in j[3]:
+        return ""
+    (nom, ecart, dites, bons), auj = j, datetime.now().date()
+    k = next((k for k, d in enumerate(bons) if d >= auj), 1)
+    lien = {-1: f"la veille du {nom} {dites[k]:%d/%m}", 0: f"{nom}", 1: f"le lendemain du {nom} {dites[k]:%d/%m}"}[ecart]
+    return f" Attention, vérifie le jour : {lien}, c'est le {JOURS[bons[k].weekday()]} {bons[k]:%d/%m}. Si le rappel devait sonner ce jour-là, refais-le avec remplace et la bonne date avant de répondre."
+
+
+def rappel(st, texte: str, dans_minutes: float | None = None, date_heure: str | None = None, remplace: int | None = None, demande: Demande | None = None) -> str:
+    if quand := moment_dit(demande.texte) if demande else None:
+        pass  # « lundi à 9 h » : vos mots suffisent, la date de l'IA ne compte pas
+    elif date_heure:  # prioritaire : certaines IA remplissent les deux
         quand = datetime.fromisoformat(date_heure)
         if quand.tzinfo:
             quand = quand.astimezone().replace(tzinfo=None)
@@ -188,10 +241,18 @@ def rappel(st, texte: str, dans_minutes: float | None = None, date_heure: str | 
         quand = datetime.now() + timedelta(minutes=float(dans_minutes))
     else:
         return "Erreur : précisez dans_minutes ou date_heure."
+    quand = _bon_jour(demande, quand)
     if quand <= datetime.now():
-        return "Erreur : cette heure est déjà passée."
+        return f"Erreur : {JOURS[quand.weekday()]} {quand:%d/%m à %H:%M} est déjà passé. Dis-le à l'utilisateur et demande-lui le bon moment, sans en choisir un autre."
+    if demande and re.search(r"\brappel\w*[- ]moi (?:avant-)?hier\b|\bhier(?: soir| matin| midi)? (?:à|vers) \d", demande.texte, re.I) and not re.search(r"\bdemain\b|\bdans \w+ (?:min|h|jour|sem)", demande.texte, re.I):
+        return "Erreur : l'utilisateur a dit « hier », et c'est déjà passé. Rien n'est programmé : dis-le-lui et demande-lui le bon moment, sans en choisir un autre."
+    if not _moment_connu(st, demande, quand):
+        return "Erreur : l'utilisateur n'a pas dit quand. Rien n'est programmé : demande-lui l'heure, sans en choisir une."
+    ancien = next((x for x in st.rappels() if remplace and x["id"] == int(remplace)), None)
     r = st.ajouter_rappel(quand, texte)
-    return f"Rappel n°{r['id']} prévu le {quand:%d/%m à %H:%M}."
+    if ancien:
+        st.supprimer_rappel(ancien["id"])
+    return f"Rappel n°{r['id']} prévu le {JOURS[quand.weekday()]} {quand:%d/%m à %H:%M}" + (f", à la place du n°{ancien['id']}." if ancien else ".") + _jour_a_verifier(demande, quand)
 
 
 def _element(liste: list[dict], numero: int, quoi: str, verbe: str, donnees: str) -> Cible:
@@ -220,9 +281,8 @@ def meteo(st, ville: str) -> str:
     c, d = m["current"], m["daily"]
     lignes = [f"{l['name']} ({l.get('country', '')}) : {c['temperature_2m']} °C, "
               f"{METEO.get(c['weather_code'], 'temps variable')}, vent {c['wind_speed_10m']} km/h."]
-    jours = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
     for i, jour in enumerate(d["time"]):
-        nom = ("aujourd'hui", "demain")[i] if i < 2 else jours[datetime.fromisoformat(jour).weekday()]
+        nom = ("aujourd'hui", "demain")[i] if i < 2 else JOURS[datetime.fromisoformat(jour).weekday()]
         lignes.append(f"{nom} : {d['temperature_2m_min'][i]} à {d['temperature_2m_max'][i]} °C, "
                       f"{METEO.get(d['weather_code'][i], 'variable')}, "
                       f"risque de pluie {d['precipitation_probability_max'][i]} %")
@@ -342,7 +402,7 @@ def ouvrir_application(st, nom: str, lancer: Callable, ecran: str = "", demande:
 
 # --- la souris, le clavier et les fenêtres
 _VEUT_AGIR = re.compile(r"\b(?:cliqu|clic|souris|curseur|défil|descend|monte|remonte|écri|tape|saisi|appui|touche|colle|copie|ferme|rédui|agrandi|déplac|bouge|met[st]?\b|va\b|vas\b|aller\b|passe|affiche|montre|ouvr|"
-                        r"lanc|cherch|coch|sélectionn|fai[st]\b|faire\b|pilot|contrôle|main\b|activ|désactiv|chang|entre\b|paramètre|réglage|fenêtre|navigateur|continue|oui\b|ok\b)", re.I)
+                        r"corrig|rectifi|relis|\blis\b|reformul|réécri|tradui|remet|faute|orthographe|lanc|cherch|coch|sélectionn|fai[st]\b|faire\b|pilot|contrôle|main\b|activ|désactiv|chang|entre\b|paramètre|réglage|fenêtre|navigateur|continue|oui\b|ok\b)", re.I)
 
 
 def _se_servir_du_pc(gardien, demande: Demande, quoi: Callable[[agir.Ordinateur], str]) -> str:
@@ -359,19 +419,44 @@ def _se_servir_du_pc(gardien, demande: Demande, quoi: Callable[[agir.Ordinateur]
 
 def _geste_demande(st, demande: Demande | None = None, gardien=None, **args) -> Cible:
     """Est-ce vous qui demandez un geste ? Après la lecture d'un texte extérieur, les mots visés doivent aussi être les vôtres."""
-    vise = " ".join(str(v) for k, v in args.items() if k in ("cible", "champ", "texte", "touches", "fenetre", "but") and v)
+    vise = " ".join(str(v) for k, v in args.items() if k in ("cible", "champ", "texte", "touches", "fenetre", "but", "consigne") and v)
     voulu = bool(_VEUT_AGIR.search(demande.texte)) and (not demande.web or agir.dit_par_vous(demande, vise))
     return Cible(vise or " ".join(str(v) for v in args.values() if v and v is not True), demander=not voulu)
+
+
+_VEUT_CORRIGER = re.compile(r"corrig|rectifi|\brelis|\blis\b|\blire\b|reformul|réécri|tradui|remet|annul|faute|orthographe|oui\b|ok\b"
+                            r"|\b(?:rend[st]?|raccourci[st]?|améliore[rz]?|simplifie[rz]?|vérifie[rz]?)(?:[- ]moi)? (?:mon|ce|le|ma|cette|mes)\b", re.I)
+
+
+_CONVERSATION = re.compile(r"\b(?:discord|whatsapp|telegram|messenger|signal|slack|teams|messages?|salon)\b", re.I)
+
+
+def _correction_demandee(st, demande: Demande | None = None, gardien=None, **args) -> Cible:
+    """On ne touche à votre texte que si vous l'avez demandé : « le raccourci pour copier du texte » n'est pas une correction."""
+    c = _geste_demande(st, demande, gardien, **args)
+    dite = " ".join(str(args.get(k) or "") for k in ("consigne", "fenetre")).strip()
+    voulu = agir.veut_envoyer(demande.texte) if args.get("action") == "envoyer" else _VEUT_CORRIGER.search(demande.texte) or ecrit.EN_LANGUE.search(ecrit.simple(demande.texte))
+    return Cible(c.nom, message=True, demander=not voulu or demande.web and bool(dite) and not agir.dit_par_vous(demande, dite))
+
+
+def _clavier_demande(st, demande: Demande | None = None, gardien=None, **args) -> Cible:
+    """« Dis à Paul que j'arrive » est aussi un ordre d'écrire."""
+    c = _geste_demande(st, demande, gardien, **args)
+    pour_quelquun = bool(args.get("texte")) and agir.veut_envoyer(demande.texte, True)
+    return Cible(c.nom, message=bool(args.get("texte")) and bool(_CONVERSATION.search(demande.texte)), demander=c.demander and not (pour_quelquun and not demande.web))
 
 
 def utiliser_souris(st, geste: str = "cliquer", cible: str = "", ecran: str = "", beaucoup: bool = False, fenetre: str = "", demande: Demande | None = None, gardien=None) -> str:
     return _se_servir_du_pc(gardien, demande, lambda o: o.souris(geste, cible or "", ecran or "", beaucoup is True, fenetre or ""))
 
 
-def utiliser_clavier(st, texte: str = "", champ: str = "", valider: bool = False, touches: str = "", fenetre: str = "", demande: Demande | None = None, gardien=None) -> str:
+def utiliser_clavier(st, texte: str = "", champ: str = "", valider: bool = False, touches: str = "", fenetre: str = "", langue: str = "", demande: Demande | None = None, gardien=None) -> str:
     def geste(o: agir.Ordinateur) -> str:
-        f = o.fenetre(fenetre or o.nommee())
-        return o.ecrire(texte, champ or "", valider is True, f) if texte else o.appuyer(touches, f)
+        ou = fenetre or o.nommee()
+        if o.jeu and texte and not ou:
+            raise GesteImpossible("Vous êtes en jeu, et je n'écris jamais dedans. Dites-moi où écrire, par exemple « dans Discord ».")
+        f = o.fenetre(ou)
+        return o.ecrire(texte, champ or "", valider is True, f, (langue or "")[:30] if demande.corriger else "") if texte else o.appuyer(touches, f)
     return _se_servir_du_pc(gardien, demande, geste)
 
 
@@ -385,6 +470,43 @@ def piloter(st, but: str, demande: Demande | None = None, gardien=None) -> str:
     vrai = dit if len(dit) > 25 else f"{dit} ({but})"
     return agir.Dite(_se_servir_du_pc(gardien, demande, lambda o: o.mission(vrai, lambda nom: gardien.passer(OUTILS["ouvrir_application"], {"nom": nom}),
                                                                          lambda adresse: gardien.passer(OUTILS["ouvrir_site"], {"adresse": adresse}))).removeprefix("Erreur : "))
+
+
+def _corriger_donne(demande: Demande, texte: str) -> str:
+    """« Corrige cette phrase : … » : le texte est dans la conversation, il n'y a rien à lire à l'écran."""
+    if len(texte) > ecrit.MAX_TEXTE:
+        return f"Erreur : ce texte est trop long, {ecrit.MAX_TEXTE} lettres au plus à la fois."
+    try:
+        juste = ecrit.finir(demande.corriger(ecrit.preparer(texte), ""), texte)
+    except cerveaux.ErreurIA as x:
+        return f"Erreur : {x}"
+    if not ecrit.fidele(texte, juste):
+        return "Erreur : la correction changeait trop le texte. Corrige-le toi-même dans ta réponse, sans outil."
+    return agir.Dite("Je n'y vois pas de faute." if juste == texte else juste)
+
+
+def corriger_message(st, action: str = "corriger", consigne: str = "", fenetre: str = "", envoye: bool = False, demande: Demande | None = None, gardien=None) -> str:
+    if demande and demande.corriger and action == "corriger" and (m := ecrit.DONNE.search(demande.texte)):
+        return _corriger_donne(demande, m["texte"])
+
+    def geste(o: agir.Ordinateur) -> str:
+        if action == "remettre":
+            return o.remettre()
+        if action == "lire":
+            return o.lire_message(fenetre or "")
+        if action == "envoyer":
+            return o.envoyer(fenetre or "")
+        return o.corriger(fenetre or "", (consigne or "").strip()[:300] if action == "reformuler" else "", envoye is True, agir.veut_envoyer(demande.texte))
+    res = _se_servir_du_pc(gardien, demande, geste)
+    demande.lire_ailleurs("lu le message que vous écriviez")
+    return agir.Dite(res.removeprefix("Erreur : "))
+
+
+def calculer(st, calcul: str) -> str:
+    try:
+        return f"{calcul} = {_calculer(calcul)}"
+    except CalculImpossible as e:
+        return f"Erreur : {e}."
 
 
 def applications() -> list[str]:
@@ -681,6 +803,7 @@ def _n(desc: str) -> dict:
     return {"type": "integer", "description": desc}
 
 
+_CALCUL = _s("Le calcul : 80 * 0.75 * 0.9 ; 14h + 3 * 0h45 ; 2027-02-03 - 2026-12-27 (jours entre deux dates) ; 2026-12-28T15:20 - 40 min ; une date seule donne son jour de la semaine")
 _LOGICIEL = "Le logiciel, si l'utilisateur le nomme ; vide pour celui où il travaille"
 _ECRANS = "Écran : gauche, droite, principal ou autre"
 _NUMERO = {"numero": {"type": "integer"}}
@@ -722,7 +845,8 @@ OUTILS: dict[str, Outil] = {
                     "soit date_heure pour une date ou une heure précise, jamais les deux.",
                     {"texte": _s("Ce qu'il faut rappeler ; « Minuteur terminé » pour un simple minuteur"),
                      "dans_minutes": {"type": "number", "description": "Délai en minutes"},
-                     "date_heure": _s("Ou heure locale ISO, ex. 2027-01-05T18:30")}, ["texte"]),
+                     "date_heure": _s("Ou heure locale ISO, ex. 2027-01-05T18:30"),
+                     "remplace": _n("Pour changer l'heure ou le texte d'un rappel déjà prévu : son numéro. L'ancien est alors retiré")}, ["texte"], contexte=True),
     "annuler_rappel": Outil("Rappel annulé", annuler_rappel, "Annule un rappel par son numéro.", _NUMERO, ["numero"], "supprimer",
                             lambda st, numero: _element(st.rappels(), numero, "rappel", "Annuler le rappel", "rappels")),
     "meteo": Outil("Météo consultée", meteo, "Météo actuelle et des 3 prochains jours.", {"ville": _s("Nom de la ville")}, ["ville"], sans_risque=True),
@@ -743,8 +867,9 @@ OUTILS: dict[str, Outil] = {
                              ["geste"], cible=_geste_demande, contexte=True, fichiers=True, mains=True),
     "utiliser_clavier": Outil("Clavier", utiliser_clavier, "Écrit dans le logiciel ouvert à l'écran, ou appuie sur des touches. Pas pour rédiger une réponse à l'utilisateur.",
                               {"texte": _s("Le texte exact à écrire"), "fenetre": _s(_LOGICIEL), "champ": _s("Le champ où écrire, s'il le nomme"), "valider": {"type": "boolean", "description": "Vrai pour appuyer ensuite sur Entrée"},
+                               "langue": _s("Pour écrire ses mots dans une autre langue : laquelle. Laisse alors le texte en français, il sera traduit"),
                                "touches": _s("À la place du texte : une touche ou un raccourci, comme entrée, échap ou ctrl+c")},
-                              [], cible=_geste_demande, contexte=True, fichiers=True, mains=True),
+                              [], cible=_clavier_demande, contexte=True, fichiers=True, mains=True),
     "gerer_fenetre": Outil("Fenêtre", gerer_fenetre, "Affiche, ferme, réduit, agrandit ou déplace vers un autre écran une fenêtre déjà ouverte.",
                            {"action": {"type": "string", "enum": ["afficher", "fermer", "reduire", "agrandir", "restaurer", "deplacer"]},
                             "fenetre": _s("Nom du logiciel ou du titre ; vide pour celle où il travaille"), "ecran": _s(_ECRANS + ", pour deplacer")},
@@ -752,6 +877,15 @@ OUTILS: dict[str, Outil] = {
     "piloter": Outil("PC piloté", piloter, "Se sert du PC à la place de l'utilisateur quand il faut plusieurs gestes à la suite : aller dans les paramètres d'un logiciel, changer une option, chercher dans une page. "
                      "Jarvis regarde l'écran, agit et vérifie à chaque étape. Appelle-le une seule fois, avec le but entier.",
                      {"but": _s("Ce que l'utilisateur veut obtenir, en une phrase complète")}, ["but"], cible=_geste_demande, contexte=True, fichiers=True, mains=True),
+    "corriger_message": Outil("Message corrigé", corriger_message, "Lit et corrige le message ou le texte que l'utilisateur est en train d'écrire dans un logiciel ouvert (Discord, navigateur, bloc-notes…). Le message ne part que s'il l'a demandé (« … et envoie-le »). "
+                              "Corrige aussi un texte donné dans la conversation (« corrige cette phrase : … »).",
+                              {"action": {"type": "string", "enum": ["corriger", "reformuler", "lire", "remettre", "envoyer"], "description": "corriger : les fautes seulement ; reformuler : réécrire ou traduire selon la consigne ; "
+                                          "lire : le lire à voix haute ; remettre : annuler la dernière correction ; envoyer : envoyer tel quel le message déjà écrit"},
+                               "consigne": _s("Pour reformuler : ce qu'il veut, par exemple « plus poli » ou « en anglais »"), "fenetre": _s(_LOGICIEL),
+                               "envoye": {"type": "boolean", "description": "Vrai s'il parle d'un message Discord déjà envoyé"}},
+                              ["action"], cible=_correction_demandee, contexte=True, fichiers=True, mains=True),
+    "calculer": Outil("Calcul", calculer, "Calcule exactement : nombres, pourcentages, heures, durées et dates. À utiliser pour tout calcul, au lieu de compter de tête.",
+                      {"calcul": _CALCUL}, ["calcul"], sans_risque=True),
     "regarder_ecran": Outil("Écran regardé", regarder_ecran, "Regarde l'écran de l'utilisateur, une seule fois, et te donne l'image : pour lire, expliquer, donner ton avis ou le guider "
                             "pas à pas dans un logiciel. Rappelle-le à chaque nouvelle étape, l'écran a changé.",
                             {"quoi": {"type": "string", "enum": ["ecran", "fenetre", "tous"], "description": "ecran : celui où il travaille ; tous : s'il parle de ses deux écrans"}},

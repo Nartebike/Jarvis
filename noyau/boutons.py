@@ -9,7 +9,7 @@ import re
 import threading
 import time
 from ctypes import byref, wintypes as w
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .image import _Guid
 from .web import simple
@@ -39,6 +39,18 @@ class Bouton:
 
     def __str__(self) -> str:
         return (f"{self.genre} « {self.nom[:80]} »" if self.nom else self.genre) + (f", {self.etat}" if self.etat else "")
+
+
+@dataclass(frozen=True)
+class Ecrit:
+    """Ce qu'il y a dans le champ où vous écrivez."""
+    champ: Bouton
+    texte: str = ""
+    choisi: str = ""      # la partie que vous avez sélectionnée
+    precis: bool = False  # Windows sait-il y sélectionner un mot ?
+
+
+_PLAGE = "32eba289-3583-42c9-9c59-3b6d9a1e9b6a"  # « ce champ contient du texte », pour Windows
 
 
 def _m(p, rang: int, *args, types=()):
@@ -139,6 +151,129 @@ class _Lecteur:
         finally:
             _rendre(e)
 
+    # --- lire et choisir des mots dans un champ
+    def _actif(self) -> P:
+        e = P()
+        _m(self.u, 12, self.cache, byref(e), types=[P, P])
+        return e
+
+    def _plage(self, r, rang: int = 12) -> str:
+        s = P()
+        _m(r, rang, 20000, byref(s), types=[c.c_int, P])
+        dit = c.wstring_at(s, self.texte.SysStringLen(s)) if s else ""
+        self.texte.SysFreeString(s)
+        return dit
+
+    def _choix(self, t) -> str:
+        """Ce qui est vraiment sélectionné."""
+        liste, n, r = P(), c.c_int(), P()
+        _m(t, 5, byref(liste), types=[P])
+        try:
+            _m(liste, 3, byref(n), types=[P])
+            if not n.value:
+                return ""
+            _m(liste, 4, 0, byref(r), types=[c.c_int, P])
+            return self._plage(r)
+        finally:
+            _rendre(r)
+            _rendre(liste)
+
+    def _textuel(self, e) -> P:
+        t = P()
+        _m(e, 14, 10014, byref(_Guid.lire(_PLAGE)), byref(t), types=[c.c_int, P, P])
+        return t
+
+    def _ecrit(self, e, fenetre: int = 0) -> Ecrit:
+        b = self._un(e, fenetre)[0]
+        if b.secret:
+            return Ecrit(b)
+        t, r = self._textuel(e), P()
+        try:
+            if not t:
+                return Ecrit(b)
+            _m(t, 7, byref(r), types=[P])
+            return Ecrit(b, self._plage(r), self._choix(t), True)
+        finally:
+            _rendre(r)
+            _rendre(t)
+
+    def ecrit(self) -> Ecrit:
+        e = self._actif()
+        try:
+            x = self._ecrit(e)
+        finally:
+            _rendre(e)
+        return x if x.precis or x.champ.secret else replace(x, texte=self.contenu())
+
+    def _champs(self, fenetre: int):
+        """Les champs de texte d'une fenêtre, un par un."""
+        e, liste, n = P(), P(), c.c_int()
+        _m(self.u, 6, fenetre, byref(e), types=[w.HWND, P])
+        try:
+            _m(e, 8, 4, self.tout, self.cache, byref(liste), types=[c.c_int, P, P, P])
+            _m(liste, 3, byref(n), types=[P])
+            for k in range(min(n.value, 6000)):
+                x = P()
+                _m(liste, 4, k, byref(x), types=[c.c_int, P])
+                try:
+                    b, ici = self._un(x, fenetre)
+                    if ici and b.genre == "champ" and not b.secret:
+                        yield x, b
+                finally:
+                    _rendre(x)
+        finally:
+            _rendre(liste)
+            _rendre(e)
+
+    def ecrits(self, fenetre: int) -> list[Ecrit]:
+        return [self._ecrit(x, fenetre) for x, _ in self._champs(fenetre)]
+
+    def viser(self, champ: Bouton) -> bool:
+        """Met le curseur dans ce champ, sans la souris."""
+        for x, b in self._champs(champ.fenetre):
+            if (b.nom, b.zone) == (champ.nom, champ.zone):
+                return _m(x, 3) == 0
+        return False
+
+    def choisir(self, mots_: str, rang: int) -> str:
+        """Sélectionne ces mots (la rang-ième fois qu'ils apparaissent) et rend ce qui est vraiment sélectionné.
+        Après une mention ou un emoji, Windows se décale de quelques lettres : on relit, et on rattrape."""
+        e, t, tout, r, bstr = self._actif(), P(), P(), P(), P()
+        self.texte.SysAllocString.restype, self.texte.SysAllocString.argtypes = P, [c.c_wchar_p]
+        try:
+            if self._un(e, 0)[0].secret or not (t := self._textuel(e)):
+                return ""
+            _m(t, 7, byref(tout), types=[P])
+            brut, debut, bstr = self._plage(tout), -1, P(self.texte.SysAllocString(mots_))
+            for k in range(rang + 1):
+                debut = brut.find(mots_, debut + 1 if k == 0 else debut + len(mots_))
+                _rendre(r)
+                r = P()
+                _m(tout, 8, bstr, False, False, byref(r), types=[P, w.BOOL, w.BOOL, P])
+                if debut < 0 or not r:
+                    return ""
+                if k < rang:
+                    _m(tout, 15, 0, r, 1, types=[c.c_int, P, c.c_int])  # la recherche suivante commence après celui-ci
+            lu = ""
+            for _ in range(5):
+                _m(r, 16)
+                fin = time.monotonic() + .35
+                while (lu := self._choix(t)) != mots_ and time.monotonic() < fin:
+                    time.sleep(.02)
+                if lu == mots_ or not lu:
+                    break
+                places = [m.start() for m in re.finditer(re.escape(lu), brut)]
+                if not places or not (ecart := min(places, key=lambda p: abs(p - debut)) - debut):
+                    break
+                n = c.c_int()
+                for bout in ((0, 1) if ecart > 0 else (1, 0)):
+                    _m(r, 14, bout, 0, -ecart, byref(n), types=[c.c_int, c.c_int, c.c_int, P])
+            return lu
+        finally:
+            self.texte.SysFreeString(bstr)
+            for p in (r, tout, t, e):
+                _rendre(p)
+
     def fermer(self) -> None:
         for p in (self.tout, self.cache, self.u):
             _rendre(p)
@@ -187,6 +322,22 @@ def choisi() -> Bouton | None:
 
 def contenu() -> str:
     return _avec(lambda l: l.contenu(), "", 1.5)
+
+
+def ecrit() -> Ecrit | None:
+    return _avec(lambda l: l.ecrit(), None, 2)
+
+
+def ecrits(fenetre: int) -> list[Ecrit]:
+    return _avec(lambda l: l.ecrits(fenetre), [], 4)
+
+
+def viser(champ: Bouton) -> bool:
+    return _avec(lambda l: l.viser(champ), False, 4)
+
+
+def choisir(mots_: str, rang: int = 0) -> bool:
+    return _avec(lambda l: l.choisir(mots_, rang), "", 4) == mots_
 
 
 def sous(x: int, y: int) -> Bouton | None:

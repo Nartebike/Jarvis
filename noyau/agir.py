@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 from typing import Callable
 
-from . import boutons, cerveaux, ecran
+from . import boutons, cerveaux, ecran, ecrit
 from .boutons import Bouton
 from .ecran import EcranIndisponible, Fenetre
 from .gardien import Demande, Refus, masquer
@@ -29,6 +29,17 @@ _CARTE = re.compile(r"\b(carte (?:bancaire|de credit)|numero de carte|card numbe
 _RECHERCHE = re.compile(r"recherch|search|adresse|address|url|filtr|trouver|find|cherch|quick switcher")
 _OPTION = re.compile(r"\b(?:active[rz]?|desactive[rz]?|coche[rz]?|decoche[rz]?|allume[rz]?|coupe[rz]?|choisi[srt]*|selectionne[rz]?|(?:mets?|passe)\b.*\b(?:mode|theme|option|reglage))\b")
 _LANCEURS = re.compile(r"^(searchhost|startmenuexperiencehost|shellexperiencehost|searchapp)$", re.I)  # y écrire, c'est lancer un programme
+_DISCORD = re.compile(r"^discord", re.I)
+_CHAMP_MESSAGE = re.compile(r"messag|envoyer|repond|reply|commentaire|comment|ecrire|write|publi|chat")
+_CONVERSATIONS = re.compile(r"^(discord\w*|whatsapp\w*|telegram\w*|messenger|signal|slack|ms-?teams|teams)$", re.I)
+_CHAMP_CONVERSATION = re.compile(r"\bmessages?\b|\bchat\b|\b(?:repondre|reply|envoyer|ecrire|write|send)\b.*(?:\ba\b|@|#|\bto\b)")
+# Demandez-vous de l'envoyer ? « corrige mon message et envoie-le », « dis à Paul que… », mais pas « sans l'envoyer » ni « le message que j'envoie ».
+_ENVOIE = re.compile(r"(?:^\W*(?:(?:ok|bon|allez|vas-y|jarvis)\W+)*(?:(?:est-ce que )?tu peux |peux[- ]tu |il faut que tu |je veux que tu )?|\b(?:et|puis|ensuite)\b\W*|,\s*)(?:tu )?(?:me )?(?:l['’]|le |la )?(?:envoi(?:e|es|s)?|envoy(?:er|ez)|poste[rz]?|balance)\b", re.I)
+_DIS_A = re.compile(r"\b(?:dis|dit|dire|réponds?|répondre|écris|écrire|demande|préviens|annonce)(?:[- ](?:lui|leur|les)\b|\s+(?:à|a|au|aux)\b)"
+                    r"|\b(?:dis|dit|dire|réponds?|répondre|annonce)\b(?: en \w+)? (?:sur|dans) \w+(?: en \w+)? (?:que\b|qu['’])", re.I)
+_SANS_ENVOYER = re.compile(r"\b(?:sans|n['’e]|ne)\s*(?:l['’]|le |la )?envo\w+|\benvo\w+(?:[- ]l[ea])? (?:pas|rien|surtout pas)\b|\b(?:pas|avant de|avant que) (?:tu )?(?:l['’]|le |la )?envo\w+", re.I)
+_A_QUI = re.compile(r"\b(?:dis|dit|dire|reponds?|repondre|ecris|ecrire|demande|envoie|envoyer|envoi|poste)(?:[- ](?:le|la|ca|un message|mon message|ce message))? (?:a|au|aux|dans|sur) (?:le |la |les |mes |l ?'?|salon |groupe |canal )*#?@?([\w-]+)")
+_TOUS = frozenset("tous tout toute toutes lui leur eux tt discord potes pote amis copains copines gars autres groupe equipe team monde joueurs mecs bande".split())
 NAVIGATEURS = ("chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "arc")
 MAX_GESTES, MAX_DUREE = 14, 240
 class Dite(str):
@@ -40,12 +51,29 @@ ACTIONS = ("cliquer", "double_clic", "clic_droit", "ecrire", "ecrire_et_valider"
 
 # Où Jarvis en était : la souris, la fenêtre de devant et celle dont il s'occupait. Si vous n'avez rien touché depuis, « cette fenêtre » est encore celle-là.
 _laisse: tuple[tuple[int, int], int, int] | None = None
+# Le dernier message corrigé : sa fenêtre, votre texte et le mien. En mémoire seulement, pour « remets comme avant ».
+_corrige: tuple[int, str, str] | None = None
 
 
 def dit_par_vous(demande: Demande, texte: str) -> bool:
     """Tous les mots importants sont-ils dans votre phrase ? Sinon, l'idée vient de l'IA, ou d'un texte qu'elle a lu."""
     votre = {m[:5] for m in re.findall(r"[a-z0-9]+", simple(demande.texte))}
     return all(m[:5] in votre for m in re.findall(r"[a-z0-9]+", simple(texte)) if len(m) > 2 or m.isdigit())
+
+
+def veut_envoyer(phrase: str, dicte: bool = False) -> bool:
+    """Votre phrase demande-t-elle l'envoi ? dicte : le texte vient de vous ou de l'IA, « dis à Paul que… » suffit alors."""
+    return bool(_ENVOIE.search(phrase) or dicte and _DIS_A.search(phrase)) and not _SANS_ENVOYER.search(phrase)
+
+
+def _langue(nom: str) -> str:
+    """« neerlandais » : avec ses accents, pour vous le dire."""
+    return {"neerlandais": "néerlandais", "suedois": "suédois", "coreen": "coréen", "francais": "français"}.get(nom, nom)
+
+
+def _court(texte: str, place: int = 220) -> str:
+    texte = " ".join(texte.replace(ecrit.OBJET, "").split())
+    return texte if len(texte) <= place else texte[:place].rsplit(" ", 1)[0] + "…"
 
 
 def choisir_ecran(nom: str, postes: list[tuple], reference: tuple[int, int]) -> tuple:
@@ -99,8 +127,13 @@ class Ordinateur:
         self.mains = Mains(self.arret)
         self.sujet = 0  # la fenêtre dont il s'occupe
         self.enchaine = False  # une mission en plusieurs gestes
+        self.jeu: Fenetre | None = None  # le jeu où vous êtes : on n'y touche pas, et on vous y ramène
+        self.parti = False  # avons-nous quitté le jeu ?
 
     def __enter__(self):
+        d = self.mains.devant()
+        self.jeu = d if self.mains.en_jeu(d) else None
+        self.mains.jeu = self.mains.fond = bool(self.jeu)
         self.mains.__enter__()
         self.d.main(True)
         return self
@@ -109,12 +142,19 @@ class Ordinateur:
         global _laisse
         self.mains.__exit__()
         d = self.mains.devant()
+        if self.jeu and self.parti and (not d or d.poignee in (0, self.sujet) or d.jarvis):  # si vous êtes allé ailleurs vous-même, on vous y laisse
+            self.mains.rendre(self.jeu)
+            d = self.mains.devant()
         _laisse = self.mains.position(), d.poignee if d else 0, self.sujet
         self.d.main(False)
 
     # --- votre accord
-    def accorder(self, question: str, detail: str) -> None:
-        """Pose la question. Bouger la souris pour y répondre ne compte pas comme « reprendre la main »."""
+    def accorder(self, question: str, detail: str, message: bool = False) -> None:
+        """Pose la question. Bouger la souris pour y répondre ne compte pas comme « reprendre la main ».
+        message : c'est un de vos messages, et vous l'avez demandé ; votre bouton « Accès permanent » vaut alors réponse."""
+        if message and self.g.permanent:
+            self.g.noter("Message", detail, "fait (accès permanent)")
+            return
         self.mains.bouge = True
         try:
             self.g._demander(question)
@@ -265,6 +305,7 @@ class Ordinateur:
 
     # --- les gestes
     def souris(self, geste: str = "cliquer", cible: str = "", vers: str = "", beaucoup: bool = False, dans: str = "") -> str:
+        self.mains.surveiller()
         if geste.startswith("defiler"):
             return self.defiler(geste.endswith("bas"), beaucoup)
         if geste == "deplacer":
@@ -345,7 +386,8 @@ class Ordinateur:
     def _entree_libre(self, ici: Bouton | None) -> bool:
         return bool(ici) and (ici.genre == "document" or bool(_RECHERCHE.search(simple(ici.nom))))
 
-    def ecrire(self, texte: str, champ: str = "", valider: bool = False, f: Fenetre | None = None) -> str:
+    def ecrire(self, texte: str, champ: str = "", valider: bool = False, f: Fenetre | None = None, langue: str = "") -> str:
+        """langue : vos mots sont d'abord traduits ; c'est toujours vous qui les avez dits."""
         if not texte.strip():
             raise GesteImpossible("Je n'ai pas compris quoi écrire.")
         if masquer(texte) != texte:
@@ -353,11 +395,20 @@ class Ordinateur:
         f = f or self.fenetre()
         if (raison := self.mains.interdite(f)) or _LANCEURS.match(f.programme):
             raise Refus(raison or "Je n'écris pas dans le menu Démarrer : demandez-moi plutôt d'ouvrir l'application.")
+        if self.jeu and f.poignee == self.jeu.poignee:
+            raise GesteImpossible("Vous êtes en jeu, et je n'écris jamais dedans. Dites-moi où écrire, par exemple « dans Discord ».")
+        siens = dit_par_vous(self.d, texte)
+        if langue:
+            self.d.annoncer("Je traduis")
+            texte = self._correction(texte, f"traduis en {langue}")
+        if self.jeu and not champ and self._discord(f):
+            return self._ecrire_en_jeu(texte, valider, f, siens)
         ici = self._champ(champ, f)
+        libre = self._libre(ici, f) and (siens or not self.d.web)
         if valider and not self._entree_libre(ici) or valider and f.programme.lower() == "explorer":
-            self.accorder(f"Écrire puis envoyer « {texte[:200]} » dans « {f.titre[:60]} » ?", f"{texte} dans {f.titre}")
-        elif not dit_par_vous(self.d, texte):  # ces mots ne sont pas les vôtres
-            self.accorder(f"Écrire « {texte[:300]} » dans « {f.titre[:60]} » ?", f"{texte} dans {f.titre}")
+            self.accorder(f"Écrire puis envoyer « {texte[:200]} » dans « {f.titre[:60]} » ?", f"{texte} dans {f.titre}", libre and veut_envoyer(self.d.texte, True))
+        elif not siens:  # ces mots ne sont pas les vôtres
+            self.accorder(f"Écrire « {texte[:300]} » dans « {f.titre[:60]} » ?", f"{texte} dans {f.titre}", libre)
         self.mains.activer(f)
         avant = self.temoin(f)
         self.d.annoncer("J'écris")
@@ -387,6 +438,333 @@ class Ordinateur:
         self.mains.touches(codes)
         vu = self.effet(avant, f, .8)
         return f"J'ai appuyé sur {touche.strip()}" + (f" : {vu}." if vu else ".")
+
+    # --- le message que vous êtes en train d'écrire
+    @staticmethod
+    def _discord(f: Fenetre) -> bool:
+        return bool(_DISCORD.match(f.programme) or ecran.est_web(f.poignee) and re.search(r"\bdiscord\b", f.titre, re.I))
+
+    def _prendre(self, f: Fenetre) -> None:
+        """Passe sur la fenêtre du message. Depuis un jeu : quand vos mains sont au repos, et le temps d'écrire seulement."""
+        if self.jeu and not self.parti:
+            self.d.annoncer("J'attends que vous lâchiez les touches")
+            self.mains.calme(lambda: self.d.dire("Lâchez les touches une seconde, et j'écris. "))
+            self.mains.fond, self.parti = False, True
+        self.mains.activer(f)
+
+    def _ou_ecrire(self, nom: str = "") -> Fenetre:
+        """La fenêtre de votre message. Jamais le jeu : si vous jouez, c'est Discord."""
+        f = self.fenetre(nom or self.nommee())
+        if self.jeu and f.poignee == self.jeu.poignee:
+            f = next((x for x in self.fenetres() if self._discord(x)), None)
+            if not f:
+                raise GesteImpossible("Vous êtes en jeu et je ne vois pas Discord ouvert. Dites-moi dans quel logiciel est votre message.")
+            self._retenir(f)
+        if raison := self.mains.interdite(f):
+            raise Refus(raison)
+        return f
+
+    def _libre(self, champ: Bouton, f: Fenetre) -> bool:
+        """L'accès permanent vaut-il ici ? Seulement dans une conversation, et la bonne si vous avez dit à qui."""
+        n, ou = simple(champ.nom), simple(f"{champ.nom} {f.titre}")
+        if champ.secret or _RECHERCHE.search(n) or not (_CONVERSATIONS.match(f.programme) or self._discord(f) or _CHAMP_CONVERSATION.search(n)):
+            return False
+        qui = _A_QUI.search(simple(self.d.texte))
+        return not qui or qui[1] in _TOUS or qui[1] in ou or qui[1] in simple(f.programme)
+
+    @staticmethod
+    def _salon(champ: Bouton, f: Fenetre) -> str:
+        """« #général », « @Paul » : où le message part, pour vous le dire."""
+        m = re.search(r"[#@][^\s,»]+(?: [^\s,»]+)?", champ.nom) or re.search(r"[#@][^\s,»|]+", f.titre)
+        return m[0] if m else f"« {f.titre[:60]} »"
+
+    def _message(self, f: Fenetre, discret: bool = False) -> boutons.Ecrit | None:
+        """Le champ où vous écrivez ; sinon le seul champ rempli de la fenêtre qui ressemble à un message. None : rien d'écrit.
+        discret : lit sans mettre la fenêtre devant, pour ne pas vous sortir de votre jeu."""
+        web = ecran.est_web(f.poignee)
+
+        def bon(e: boutons.Ecrit | None) -> bool:
+            n = simple(e.champ.nom) if e else ""
+            return bool(e) and not e.champ.secret and not _CARTE.search(n) and (e.champ.genre == "champ" or e.champ.genre == "document" and not web)
+        rempli = lambda e: bon(e) and (t := ecrit.lire(e.texte).vu.strip()) and simple(t) != simple(e.champ.nom) and not (web and _RECHERCHE.search(simple(e.champ.nom)))
+        if discret:
+            if web:
+                boutons.lire([f.poignee], True)
+        else:
+            self._prendre(f)
+            self.mains.pause(.12)
+            ici = boutons.ecrit()
+            if web and not bon(ici):  # ces logiciels ne se décrivent qu'à la deuxième demande
+                boutons.lire([f.poignee], True)
+                ici = boutons.ecrit()
+            if ici and ici.champ.secret:
+                raise Refus("C'est un champ secret : je ne le lis jamais.")
+            if rempli(ici):
+                return ici
+        if autres := [e for e in boutons.ecrits(f.poignee) if rempli(e)]:
+            place = lambda e: (bool(_CHAMP_MESSAGE.search(simple(e.champ.nom))), (e.champ.zone[2] - e.champ.zone[0]) * (e.champ.zone[3] - e.champ.zone[1]))
+            e = max(autres, key=place)
+            if len(autres) > 1 and not place(e)[0]:
+                raise GesteImpossible(f"Je vois plusieurs textes dans « {f.titre[:60]} ». Cliquez dans celui à corriger, puis redemandez-moi.")
+            if discret:
+                return e
+            if boutons.viser(e.champ):
+                self.mains.pause(.12)
+                if (lu := boutons.ecrit()) and lu.texte == e.texte:
+                    return lu
+        return None
+
+    def _deja_envoye(self, f: Fenetre) -> boutons.Ecrit:
+        """Discord rouvre votre dernier message avec la flèche du haut, si le champ est vide."""
+        ici = boutons.ecrit()
+        if not ici or ici.champ.genre != "champ" or not _CHAMP_MESSAGE.search(simple(ici.champ.nom)):
+            vide = next((e for e in boutons.ecrits(f.poignee) if re.search(r"messag", simple(e.champ.nom))), None)
+            if not vide or not boutons.viser(vide.champ):
+                raise GesteImpossible("Je ne trouve pas le champ où l'on écrit dans Discord. Cliquez dedans, puis redemandez-moi.")
+            self.mains.pause(.12)
+            ici = boutons.ecrit()
+        self._devant(f)
+        self.mains.touches((38,))
+        fin = time.monotonic() + 2
+        while time.monotonic() < fin:
+            self.mains.pause(.1)
+            e = boutons.ecrit()
+            if e and e.champ.genre == "champ" and e.champ.zone != ici.champ.zone and ecrit.lire(e.texte).vu.strip():
+                self.mains.pause(.15)
+                return boutons.ecrit() or e
+        raise GesteImpossible("Je n'ai pas réussi à rouvrir votre dernier message dans Discord.")
+
+    def _devant(self, f: Fenetre) -> None:
+        d = self.mains.devant()
+        if not d or d.poignee != f.poignee:
+            raise GesteImpossible("La fenêtre a changé : je me suis arrêté avant d'écrire.")
+
+    def _retoucher(self, t: ecrit.Texte, gestes: list[tuple[int, int, str]], f: Fenetre, champ: Bouton) -> None:
+        """Remplace seulement les mots qui changent, du dernier au premier. Chaque sélection est relue avant d'écrire dessus."""
+        faits = 0
+        for x, y, neuf in gestes:
+            self.arret.verifier()
+            vise = False
+            for _ in range(4):  # si ces mots ne se laissent pas sélectionner seuls, avec celui d'avant
+                if (mots_ := t.fragment(x, y)) and (vise := boutons.choisir(*mots_)):
+                    break
+                a = max(t.vu.rfind(" ", 0, max(x - 1, 0)) + 1, t.vu.rfind("\n", 0, x) + 1)
+                if a >= x or any(p < x and a < q for p, q in t.fixes):
+                    break
+                x, neuf = a, t.vu[a:x] + neuf
+            if not vise:
+                break
+            self._devant(f)
+            self.mains.ecrire(neuf)
+            faits += 1
+        if faits == len(gestes):
+            return
+        if faits or champ.genre != "champ" or ecrit.OBJET in t.vu or "\ufeff" in t.brut.strip("\ufeff\n"):
+            raise GesteImpossible("Je n'ai corrigé qu'une partie du message : je n'arrivais plus à y placer le curseur. Relisez-le." if faits else
+                                  "Je n'arrive pas à placer le curseur dans ce champ : je n'ai rien changé.")
+        self._devant(f)  # aucun mot n'a bougé et il n'y a ni mention ni emoji à perdre : tout le texte d'un coup
+        self.mains.touches((17, 65))
+        self.mains.pause(.05)
+        self.mains.ecrire(ecrit.appliquer(t.vu, gestes))
+
+    def _relu(self, attendu: str) -> bool:
+        fin = time.monotonic() + 1
+        while time.monotonic() < fin:
+            if (e := boutons.ecrit()) and ecrit.lire(e.texte).vu.strip() == attendu.strip():
+                return True
+            self.mains.pause(.06)
+        return False
+
+    def _correction(self, texte: str, consigne: str) -> str:
+        """La version corrigée, vérifiée par le programme. Si l'IA a changé autre chose que les fautes, ligne par ligne ; sinon, on n'y touche pas."""
+        traduit = bool(ecrit.TRADUIRE.match(simple(consigne)))
+
+        def une(morceau: str) -> str | None:
+            if not re.search(r"[^\W\d_]", morceau):
+                return morceau
+            marque = "🔹" if "🔹" not in morceau else "🔸"
+            try:
+                pret = ecrit.preparer(morceau)
+                rendu = self.d.corriger((ecrit.sans_sms(pret) if traduit else pret).replace(ecrit.OBJET, marque), consigne)
+            except cerveaux.ErreurIA as x:
+                raise GesteImpossible(f"Je n'ai rien changé : {x}") from None
+            rendu = ecrit.replacer(rendu, morceau, traduit) if consigne else ecrit.finir(rendu, morceau)
+            rendu = rendu.replace(marque, ecrit.OBJET) if ecrit.OBJET in morceau else rendu
+            return rendu if ecrit.fidele(morceau, rendu, bool(consigne)) else None
+        if (tout := une(texte)) is not None:
+            return tout
+        lignes = texte.split("\n")
+        morceaux = [une(l) for l in lignes] if len(lignes) > 1 else [None]
+        if all(m is None or m == l for m, l in zip(morceaux, lignes)):
+            raise GesteImpossible("Je n'ai pas réussi à " + ("traduire" if traduit else "réécrire" if consigne else "corriger") + " ce message sans en changer le sens : je n'y ai pas touché.")
+        return "\n".join(l if m is None else m for m, l in zip(morceaux, lignes))
+
+    def corriger(self, nom: str = "", consigne: str = "", envoye: bool = False, envoyer: bool = False) -> str:
+        """Lit le message que vous écrivez et corrige ses fautes. Il ne part que si vous l'avez demandé (envoyer)."""
+        global _corrige
+        if langue := ecrit.TRADUIRE.match(simple(consigne)):
+            consigne = f"traduis en {langue[1]}"
+        f = self._ou_ecrire(nom)
+        self.d.annoncer("Je lis votre message")
+        e, discord = self._message(f, bool(self.jeu)), self._discord(f)
+        if not (e or nom or discord) and (autre := next((x for x in self.fenetres() if not x.reduite and self._discord(x)), None)):
+            if ailleurs := self._message(autre):  # vous parlez depuis un jeu ou une autre fenêtre : votre message est resté dans Discord
+                e, f, discord = ailleurs, self._retenir(autre), True
+        if envoye and e and discord:
+            raise GesteImpossible("Vous avez un autre message en cours d'écriture dans Discord. Envoyez-le ou effacez-le, et je pourrai corriger celui d'avant.")
+        if deja := not e:
+            if not discord:
+                raise GesteImpossible(f"Je ne vois pas de texte en cours d'écriture dans « {f.titre[:60]} ». Cliquez dans le champ où vous écrivez, puis redemandez-moi.")
+            if self.jeu and not envoye:  # vous n'avez pas parlé d'un ancien message : on ne va pas en fouiller un
+                raise GesteImpossible("Je ne vois pas de message en cours d'écriture dans Discord. Cliquez dans le champ où vous écrivez, ou dites « corrige mon dernier message » pour celui que vous avez envoyé.")
+            self._prendre(f)
+            e = self._deja_envoye(f)
+        try:
+            t = ecrit.lire(e.texte)
+            choisi = ecrit.lire(e.choisi).vu.strip()
+            a = t.vu.find(choisi) if len(choisi) > 1 and t.vu.count(choisi) == 1 else -1
+            a, b = (a, a + len(choisi)) if a >= 0 else (0, len(t.vu))
+            if b - a > ecrit.MAX_TEXTE:
+                raise GesteImpossible(f"Ce texte est long, {b - a} lettres. Sélectionnez la partie à corriger, puis redemandez-moi.")
+            if self.d.correcteur:
+                if masquer(t.vu[a:b]) != t.vu[a:b]:
+                    raise Refus("Ce texte ressemble à un mot de passe ou à un numéro de carte : je ne l'envoie pas en ligne pour le corriger.")
+                self.accorder(f"Envoyer ce message à {self.d.correcteur} pour le corriger : « {t.vu[a:b][:200]} » ?", f"texte envoyé à {self.d.correcteur}", True)
+                if not self.jeu or self.parti:
+                    self.mains.activer(f)
+            self.d.annoncer("Je traduis" if langue else "Je corrige")
+            juste = self._correction(t.vu[a:b], consigne)
+            self.arret.verifier()
+            attendu = t.vu[:a] + juste + t.vu[b:]
+            if attendu == t.vu:
+                if deja:
+                    self._fermer_retouche(f)
+                elif envoyer:
+                    return self._faire_partir(f, e, attendu, "Pas de faute, et c'est envoyé")
+                return f"Je ne vois pas de faute dans « {_court(t.vu[a:b])} »."
+            gestes = ecrit.retouches(t, attendu)
+            if gestes is None:
+                raise GesteImpossible(f"Je n'ose pas toucher au message à cause de ses mentions ou de ses emojis. Voici la version corrigée : « {_court(juste, 400)} ».")
+            if self.jeu and not self.parti:  # tout était prêt pendant que vous jouiez : on ne passe sur le message que pour l'écrire
+                self._prendre(f)
+                e = self._message(f)
+                if not e or ecrit.lire(e.texte).vu != t.vu:
+                    raise GesteImpossible("Votre message a changé pendant que je le corrigeais. Redemandez-moi.")
+            self._devant(f)
+            self._retoucher(t, gestes, f, e.champ)
+            _corrige = f.poignee, t.vu, attendu
+            if not self._relu(attendu):
+                raise GesteImpossible("J'ai corrigé votre message, mais en le relisant je ne trouve pas exactement ce que j'attendais. Vérifiez-le avant de l'envoyer.")
+            if deja:
+                return self._enregistrer(f, juste)
+        except (GesteImpossible, Refus):
+            if deja and self.mains.devant() and self.mains.devant().poignee == f.poignee:
+                self._fermer_retouche(f)
+            raise
+        fait = f"C'est traduit en {_langue(langue[1])}" if langue else "C'est réécrit" if consigne else "C'est corrigé"
+        if envoyer:
+            return self._faire_partir(f, e, attendu, f"{fait} et envoyé")
+        return f"{fait} : « {_court(juste)} ». Je ne l'ai pas envoyé."
+
+    def _faire_partir(self, f: Fenetre, e: boutons.Ecrit, texte: str, fait: str) -> str:
+        """Envoie le message, seulement s'il est exactement celui attendu. Une touche tombée dedans par accident, et il ne part pas."""
+        salon = self._salon(e.champ, f)
+        self.accorder(f"Envoyer « {_court(texte, 300)} » dans {salon} ?", f"{_court(texte, 200)} dans {salon}", self._libre(e.champ, f) and veut_envoyer(self.d.texte))
+        if self.jeu and not self.parti:
+            self._prendre(f)
+            self._message(f)
+        self.mains.activer(f)
+        if not self._relu(texte):
+            raise GesteImpossible("Le message n'est plus exactement celui que j'attendais : je ne l'ai pas envoyé. Relisez-le.")
+        return self._entree(f, texte, f"{fait} dans {salon} : « {_court(texte)} ».")
+
+    def _entree(self, f: Fenetre, texte: str, fait: str) -> str:
+        """Appuie sur Entrée, et ne dit « envoyé » que si le message a quitté le champ."""
+        self._devant(f)
+        self.mains.touches((13,))
+        fin = time.monotonic() + 2
+        while time.monotonic() < fin:
+            if (ici := boutons.ecrit()) and ecrit.lire(ici.texte).vu.strip() != texte.strip():
+                return fait
+            self.mains.pause(.06)
+        raise GesteImpossible("J'ai appuyé sur Entrée, mais le message est toujours là : il n'est peut-être pas parti.")
+
+    def envoyer(self, nom: str = "") -> str:
+        """« Envoie-le » : le message que vous avez écrit, tel quel."""
+        f = self._ou_ecrire(nom)
+        e = self._message(f, bool(self.jeu))
+        if not (e or nom or self._discord(f)) and (autre := next((x for x in self.fenetres() if not x.reduite and self._discord(x)), None)):
+            e, f = self._message(autre), self._retenir(autre)
+        if not e:
+            raise GesteImpossible(f"Je ne vois pas de message à envoyer dans « {f.titre[:60]} ».")
+        return self._faire_partir(f, e, ecrit.lire(e.texte).vu, "C'est envoyé")
+
+    def _ecrire_en_jeu(self, texte: str, valider: bool, f: Fenetre, siens: bool) -> str:
+        """« Écris … dans Discord » pendant que vous jouez : tout est décidé avant de quitter le jeu, puis c'est écrit d'un bloc."""
+        boutons.lire([f.poignee], True)
+        e = next((e for e in boutons.ecrits(f.poignee) if re.search(r"messag", simple(e.champ.nom)) and not e.champ.secret), None)
+        if not e:
+            raise GesteImpossible("Je ne trouve pas où écrire dans Discord. Ouvrez-y la bonne conversation, puis redemandez-moi.")
+        if (deja := ecrit.lire(e.texte).vu.strip()) and simple(deja) != simple(e.champ.nom):
+            raise GesteImpossible(f"Il y a déjà un message en cours dans Discord : « {_court(deja, 80)} ». Dites « envoie-le », ou effacez-le.")
+        salon = self._salon(e.champ, f)
+        libre = self._libre(e.champ, f) and (siens or not self.d.web)
+        if valider:
+            self.accorder(f"Écrire puis envoyer « {texte[:200]} » dans {salon} ?", f"{texte} dans {salon}", libre and veut_envoyer(self.d.texte, True))
+        elif not siens:
+            self.accorder(f"Écrire « {texte[:300]} » dans {salon} ?", f"{texte} dans {salon}", libre)
+        self._prendre(f)
+        if not boutons.viser(e.champ):
+            raise GesteImpossible("Je n'arrive pas à me placer dans le champ de Discord : je n'ai rien écrit.")
+        self.mains.pause(.1)
+        ici = boutons.ecrit()
+        if not ici or ici.champ.secret or ici.champ.nom != e.champ.nom:
+            raise GesteImpossible("La conversation a changé dans Discord : je n'ai rien écrit.")
+        self._devant(f)
+        self.mains.ecrire(texte)
+        if not self._relu(texte):
+            raise GesteImpossible("Une touche s'est mêlée au message, alors je ne l'ai pas envoyé. Il est resté dans Discord." if valider else "J'ai écrit dans Discord, mais relisez : ce n'est pas exactement ce que je voulais.")
+        if not valider:
+            return f"J'ai écrit « {_court(texte)} » dans {salon}. Dites « envoie-le » pour qu'il parte."
+        return self._entree(f, texte, f"C'est envoyé dans {salon} : « {_court(texte)} ».")
+
+    def _fermer_retouche(self, f: Fenetre) -> None:
+        self._devant(f)
+        self.mains.touches((27,))
+
+    def _enregistrer(self, f: Fenetre, juste: str) -> str:
+        """Ce message est déjà envoyé : la correction se verra. Votre accord d'abord."""
+        attendu = _corrige[2]
+        self.accorder(f"Votre message est déjà envoyé. Le remplacer par : « {juste[:300]} » ?", f"message corrigé dans {f.titre} : {_court(juste, 200)}", True)
+        self.mains.activer(f)
+        if not self._relu(attendu):
+            raise GesteImpossible("Le message a changé entre-temps : je ne l'enregistre pas.")
+        self.mains.touches((13,))
+        self.mains.pause(.3)
+        return f"C'est corrigé dans Discord : « {_court(juste)} »."
+
+    def remettre(self) -> str:
+        """« Remets comme avant » : votre texte revient, si vous n'y avez pas touché depuis."""
+        global _corrige
+        if not _corrige or not (f := next((x for x in self.fenetres() if x.poignee == _corrige[0]), None)):
+            raise GesteImpossible("Je n'ai pas de correction à annuler.")
+        e = self._message(self._retenir(f))
+        t = ecrit.lire(e.texte) if e else None
+        if not t or t.vu.strip() != _corrige[2].strip():
+            raise GesteImpossible("Ce message a changé depuis ma correction : je n'y touche pas.")
+        gestes = ecrit.retouches(t, _corrige[1])
+        if gestes is None:
+            raise GesteImpossible(f"Je n'arrive pas à le remettre moi-même. Votre texte était : « {_court(_corrige[1], 400)} ».")
+        self._retoucher(t, gestes, f, e.champ)
+        avant, _corrige = _corrige[1], None
+        return f"J'ai remis votre texte : « {_court(avant)} »." if self._relu(avant) else "J'ai remis votre texte, mais relisez-le : je ne le retrouve pas exactement."
+
+    def lire_message(self, nom: str = "") -> str:
+        f = self._ou_ecrire(nom)
+        e = self._message(f, bool(self.jeu))
+        if not e:
+            raise GesteImpossible(f"Je ne vois pas de texte en cours d'écriture dans « {f.titre[:60]} ».")
+        return f"Vous avez écrit : « {_court(ecrit.lire(e.texte).vu.strip(), 1500)} »."
 
     # --- les fenêtres
     def ranger(self, action: str, nom: str = "", vers: str = "", f: Fenetre | None = None) -> str:
@@ -447,6 +825,7 @@ class Ordinateur:
     # --- plusieurs gestes à la suite : voir, décider, agir, vérifier
     def mission(self, but: str, ouvrir: Callable[[str], str], site: Callable[[str], str]) -> str:
         self.peut_voir("Pour enchaîner plusieurs gestes, je dois voir l'écran")
+        self.mains.surveiller()
         faits, verifies, debut, rates, self.enchaine = [], 0, time.monotonic(), 0, True
         self.d.voyant(True)
         try:
